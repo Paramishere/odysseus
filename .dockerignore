@@ -10,6 +10,14 @@ dist/
 build/
 .env
 .env.bak.*
+# Secrets: never copy plaintext or decrypt-artifact files into the image.
+# The encrypted secrets.env is supplied at runtime via a volume mount (see
+# SECURITY.md). secrets.env.example stays as a developer reference.
+secrets.env
+secrets.env.dec
+secrets.env.bak
+secrets.env.bak.*
+!secrets.env.example
 /data/
 /logs/
 .git/
