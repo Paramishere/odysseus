@@ -43,3 +43,5 @@ qrcode[pil]
 croniter
 pytest
 pytest-asyncio
+pystray
+
