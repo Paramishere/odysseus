@@ -1,0 +1,17 @@
+from pathlib import Path
+
+
+CSS = Path("static/style.css").read_text(encoding="utf-8")
+
+
+def test_document_editor_keeps_a_visible_scrollbar_for_long_docs():
+    assert "scrollbar-gutter: stable;" in CSS
+    assert "scrollbar-width: thin;" in CSS
+    assert ".doc-editor-textarea::-webkit-scrollbar { display: none; }" not in CSS
+    assert ".doc-editor-textarea::-webkit-scrollbar {\n  width: 10px;\n}" in CSS
+    assert "padding: 10px 22px 10px 48px;" in CSS
+
+
+def test_document_editor_scrollbar_pr_stays_narrowly_scoped():
+    assert "Fira Code's tall glyph box isn't vertically clipped" not in CSS
+    assert "iOS focus-zoom fix" not in CSS
