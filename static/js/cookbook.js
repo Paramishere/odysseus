@@ -450,8 +450,10 @@ export function _buildServeCmd(f, modelName, backend) {
     }
     if (_kv) {
       _lcExtra += ` --cache-type-k ${_kv} --cache-type-v ${_kv}`;
-      // llama-cpp-python exposes these as type_k/type_v; pass through best-effort.
-      _lcpExtra += ` --type_k ${_kv} --type_v ${_kv}`;
+      // llama-cpp-python's --type_k/--type_v take GGML type *ids* (ints), not
+      // names — passing "q4_0" makes its argparse fail ("invalid int value: 'q4_0'").
+      const _kvId = { f16: 1, q4_0: 2, q4_1: 3, q5_0: 6, q5_1: 7, q8_0: 8 }[_kv];
+      if (_kvId !== undefined) _lcpExtra += ` --type_k ${_kvId} --type_v ${_kvId}`;
     }
     const _llamaFit = String(f.llama_fit || '').trim();
     if (['on', 'off'].includes(_llamaFit)) _lcExtra += ` --fit ${_llamaFit}`;

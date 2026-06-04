@@ -129,6 +129,23 @@ if (-not (Find-GitBash)) {
     Write-Host "      https://git-scm.com/download/win" -ForegroundColor Yellow
 }
 
+# 5b. Point CUDA_PATH at a real, installed CUDA toolkit so GPU llama-cpp-python
+#     loads. llama_cpp runs os.add_dll_directory("$CUDA_PATH\bin") at import; a
+#     stale CUDA_PATH (e.g. an uninstalled v12.3 left in the user env) makes it
+#     fail with FileNotFoundError. Auto-pick the newest toolkit that actually
+#     ships runtime DLLs, ignoring empty leftover version folders.
+$cudaBase = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA"
+if (Test-Path $cudaBase) {
+    $cudaBest = Get-ChildItem $cudaBase -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path (Join-Path $_.FullName 'bin') } |
+        Sort-Object { try { [version]($_.Name -replace '^v','') } catch { [version]'0.0' } } -Descending |
+        Select-Object -First 1
+    if ($cudaBest) {
+        $env:CUDA_PATH = $cudaBest.FullName
+        Write-Host ("Using CUDA_PATH = " + $cudaBest.FullName) -ForegroundColor Cyan
+    }
+}
+
 # 6. Start the server (use `python -m uvicorn` - bare `uvicorn` may not be on PATH)
 Write-Step ("Starting Odysseus at http://{0}:{1}" -f $BindHost, $Port)
 Write-Host "Press Ctrl+C to stop."
