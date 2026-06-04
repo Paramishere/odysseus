@@ -270,7 +270,18 @@ def _user_shell_path_bootstrap() -> list[str]:
         '  ODYSSEUS_USER_PATH="$("$ODYSSEUS_USER_SHELL" -ic \'printf "__ODYSSEUS_PATH__%s\\n" "$PATH"\' 2>/dev/null | sed -n \'s/^__ODYSSEUS_PATH__//p\' | tail -n 1 || true)"',
         '  if [ -n "$ODYSSEUS_USER_PATH" ]; then export PATH="$ODYSSEUS_USER_PATH:$PATH"; fi',
         'fi',
-        'command -v python3 >/dev/null 2>&1 || python3() { python "$@"; }',
+        # On Windows, `python3` usually resolves to the Microsoft Store "App
+        # execution alias" — a 0-byte stub under %LOCALAPPDATA%\Microsoft\
+        # WindowsApps that only prints "Python was not found" and exits 9009/49.
+        # A standard Windows venv ships python.exe but no python3.exe, so the old
+        # `command -v python3 || python3() {...}` guard saw the stub, considered
+        # python3 "present", and never installed the shim — breaking every
+        # `python3 …` call in the wrapper. Treat a missing OR WindowsApps-stub
+        # python3 as absent and shim it to `python`, which the venv/Scripts PATH
+        # prepend (added by callers right after this) resolves to the real
+        # interpreter.
+        '_odys_py3="$(command -v python3 2>/dev/null || true)"',
+        'case "$_odys_py3" in ""|*[Ww]indows[Aa]pps*) python3() { python "$@"; } ;; esac',
     ]
 
 
