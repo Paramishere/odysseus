@@ -82,6 +82,7 @@ def setup_upload_routes(upload_handler):
                 out.append({
                     "id": meta["id"],
                     "name": meta["name"],
+                    "original_name": meta.get("original_name") or meta["name"],
                     "mime": meta["mime"],
                     "size": meta["size"],
                     "hash": meta["hash"],
@@ -135,7 +136,7 @@ def setup_upload_routes(upload_handler):
                 db = json.load(f)
             info = next((fi for fi in db.values() if fi.get("id") == file_id), None)
             if info:
-                original_name = info.get("name", file_id)
+                original_name = info.get("original_name") or info.get("name") or file_id
         auth_mgr = getattr(request.app.state, "auth_manager", None)
         auth_configured = bool(auth_mgr and auth_mgr.is_configured)
         current_user = get_current_user(request)
