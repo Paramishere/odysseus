@@ -340,6 +340,44 @@ _CODENAV_SKIP_DIRS = frozenset({
 _CODENAV_MAX_HITS = 200
 _CODENAV_MAX_LINE = 400
 
+# ── git tool ──────────────────────────────────────────────────────────────
+# Allowlisted `git` subcommands. Read + local-write + the network ops needed
+# for a commit→push→PR flow. Anything not here is rejected.
+_GIT_ALLOWED = frozenset({
+    # read
+    "status", "diff", "log", "show", "branch", "blame", "ls-files",
+    "rev-parse", "shortlog", "describe", "tag", "remote", "stash",
+    # local write
+    "add", "commit", "restore", "checkout", "switch", "reset", "rm", "mv",
+    "merge", "rebase", "cherry-pick", "revert", "init",
+    # network (intended for the PR flow)
+    "push", "fetch", "pull",
+})
+# Never allowed: tampering with config/credentials/remotes, cloning, daemons.
+_GIT_BLOCKED = frozenset({
+    "config", "clone", "daemon", "gc", "submodule", "credential",
+    "remote-add", "filter-branch", "update-ref", "fast-import",
+})
+_GIT_TIMEOUT = 60
+_GIT_MAX_OUTPUT = 12_000
+
+# ── forge tool (gh / glab) ────────────────────────────────────────────────
+# Allowlisted top-level subcommands for the GitHub/GitLab CLI.
+_FORGE_ALLOWED = frozenset({
+    "pr", "mr", "issue", "repo", "release", "label", "milestone",
+})
+# Destructive second-level verbs rejected before reaching gh/glab — the
+# top-level allowlist alone would otherwise permit `repo delete`,
+# `release delete`, `issue delete`, `pr merge --delete-branch`, etc.
+_FORGE_BLOCKED_SUBVERBS = frozenset({
+    "delete", "merge", "transfer", "archive", "rename", "fork", "sync",
+})
+# Path-redirecting git global options the agent must not be able to inject
+# (they would escape the workspace by pointing git at another tree/dir).
+_GIT_BANNED_ARGS = frozenset({"-C", "--git-dir", "--work-tree", "--exec-path"})
+_FORGE_TIMEOUT = 90
+_FORGE_MAX_OUTPUT = 12_000
+
 
 def _resolve_search_root(raw_path: str, workspace: Optional[str] = None) -> str:
     """Resolve + confine a code-nav path (grep/glob/ls).
@@ -992,6 +1030,131 @@ async def _direct_fallback(
                 return {"error": err, "exit_code": 1}
             return {"output": _truncate(out), "exit_code": 0}
 
+        if tool == "git":
+            import shlex
+            import shutil
+            git_bin = shutil.which("git")
+            if not git_bin:
+                return {"error": "git: not installed on the server.", "exit_code": 1}
+            if not workspace:
+                return {"error": "git: set a workspace (the repo folder) first.", "exit_code": 1}
+            raw = (content or "").strip()
+            # Tolerate a leading "git " the model may include.
+            if raw.lower().startswith("git "):
+                raw = raw[4:].strip()
+            if not raw:
+                return {"error": "git: provide a subcommand, e.g. status / diff / commit -m \"msg\".", "exit_code": 1}
+            try:
+                argv = shlex.split(raw)
+            except ValueError as e:
+                return {"error": f"git: could not parse arguments: {e}", "exit_code": 1}
+            sub = argv[0].lower()
+            if sub in _GIT_BLOCKED or sub not in _GIT_ALLOWED:
+                return {"error": f"git: subcommand '{sub}' is not allowed.", "exit_code": 1}
+            rest = argv[1:]
+            # Per-subcommand argument validation — the top-level allowlist alone
+            # is too coarse for an agent/browser-exposed tool.
+            # 1. No path-redirecting global options (workspace escape).
+            if any(a in _GIT_BANNED_ARGS or a.split("=", 1)[0] in _GIT_BANNED_ARGS for a in rest):
+                return {"error": "git: path-redirecting options (-C/--git-dir/--work-tree) are not allowed.", "exit_code": 1}
+            # 2. `remote` is read-only: no add/set-url/remove/rename/prune.
+            if sub == "remote" and rest and rest[0] not in ("-v", "--verbose", "show", "get-url"):
+                return {"error": "git remote: only read-only forms allowed (remote, -v, show, get-url) — mutating the remote is blocked.", "exit_code": 1}
+            # 3. `init` operates on the workspace only — reject a target path.
+            if sub == "init" and any(not a.startswith("-") for a in rest):
+                return {"error": "git init: a target path is not allowed — init operates on the workspace.", "exit_code": 1}
+            base = os.path.realpath(workspace)
+            cmd = [git_bin, "-C", base]
+            # Inject a commit identity so commits work without a configured
+            # user (and the tool never touches stored git config).
+            if sub == "commit":
+                cmd += ["-c", "user.name=Odysseus Agent", "-c", "user.email=agent@odysseus.local"]
+            cmd += argv
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    env=_subproc_env, cwd=base,
+                )
+                stdout, stderr, rc, timed_out = await _run_subprocess_streaming(
+                    proc, timeout=_GIT_TIMEOUT, progress_cb=progress_cb,
+                )
+            except FileNotFoundError:
+                return {"error": "git: not installed on the server.", "exit_code": 1}
+            if timed_out:
+                return {"error": f"git {sub}: timed out after {_GIT_TIMEOUT}s", "exit_code": 124}
+            output = (stdout.rstrip() + ("\n" + stderr.rstrip() if stderr.strip() else "")).strip()
+            return {"output": _truncate(output, _GIT_MAX_OUTPUT) or "(no output)", "exit_code": rc or 0}
+
+        if tool == "forge":
+            import shlex, shutil, subprocess
+            if not workspace:
+                return {"error": "forge: set a workspace (the repo folder) first.", "exit_code": 1}
+            base = os.path.realpath(workspace)
+            raw = (content or "").strip()
+            for _p in ("gh ", "glab ", "forge "):
+                if raw.lower().startswith(_p):
+                    raw = raw[len(_p):].strip()
+            if not raw:
+                return {"error": "forge: provide a command, e.g. pr create / pr list / issue view 5.", "exit_code": 1}
+            # Resolve CLI binaries to full paths (reliable on Windows too).
+            gh_path, glab_path = shutil.which("gh"), shutil.which("glab")
+            # Pick the CLI from the origin remote host, else whatever's installed.
+            def _origin_host():
+                git_bin = shutil.which("git")
+                if not git_bin:
+                    return ""
+                try:
+                    r = subprocess.run([git_bin, "-C", base, "remote", "get-url", "origin"],
+                                       capture_output=True, text=True, timeout=5)
+                    return (r.stdout or "").lower()
+                except Exception:
+                    return ""
+            # Run the blocking git lookup off the event loop.
+            host = await asyncio.to_thread(_origin_host)
+            if "gitlab" in host:
+                cli, cli_path = ("glab", glab_path) if glab_path else (None, None)
+            elif "github" in host:
+                cli, cli_path = ("gh", gh_path) if gh_path else (None, None)
+            elif gh_path:
+                cli, cli_path = "gh", gh_path
+            elif glab_path:
+                cli, cli_path = "glab", glab_path
+            else:
+                cli, cli_path = None, None
+            if not cli:
+                return {"error": "forge: no forge CLI available — install `gh` (GitHub) or `glab` (GitLab) and authenticate it.", "exit_code": 1}
+            try:
+                argv = shlex.split(raw)
+            except ValueError as e:
+                return {"error": f"forge: could not parse arguments: {e}", "exit_code": 1}
+            # Bridge the PR/MR verb so the agent can always say "pr".
+            if cli == "glab" and argv[0].lower() == "pr":
+                argv[0] = "mr"
+            elif cli == "gh" and argv[0].lower() == "mr":
+                argv[0] = "pr"
+            top = argv[0].lower()
+            if top not in _FORGE_ALLOWED:
+                return {"error": f"forge: '{top}' is not allowed (use pr/mr, issue, repo, release, label).", "exit_code": 1}
+            # Reject destructive second-level verbs before they reach gh/glab.
+            subverb = argv[1].lower() if len(argv) > 1 else ""
+            if subverb in _FORGE_BLOCKED_SUBVERBS:
+                return {"error": f"forge: '{top} {subverb}' is not allowed (destructive). Use read/create forms (list, view, create, comment).", "exit_code": 1}
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    cli_path, *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    env=_subproc_env, cwd=base,
+                )
+                stdout, stderr, rc, timed_out = await _run_subprocess_streaming(
+                    proc, timeout=_FORGE_TIMEOUT, progress_cb=progress_cb,
+                )
+            except FileNotFoundError:
+                return {"error": f"forge: `{cli}` is not installed on the server.", "exit_code": 1}
+            if timed_out:
+                return {"error": f"forge: timed out after {_FORGE_TIMEOUT}s", "exit_code": 124}
+            output = (stdout.rstrip() + ("\n" + stderr.rstrip() if stderr.strip() else "")).strip()
+            prefix = f"[{cli}] "
+            return {"output": prefix + (_truncate(output, _FORGE_MAX_OUTPUT) or "(no output)"), "exit_code": rc or 0}
+
         if tool == "web_search":
             from src.search import comprehensive_web_search
             raw = content.strip()
@@ -1319,8 +1482,8 @@ async def execute_tool_block(
         first_line = content.split(chr(10))[0][:80]
         desc = f"{tool}: {first_line}"
         result = await _call_mcp_tool(tool, content, progress_cb=progress_cb, workspace=workspace)
-    elif tool in ("grep", "glob", "ls"):
-        # Code-navigation tools — no MCP server; run the direct implementation.
+    elif tool in ("grep", "glob", "ls", "git", "forge"):
+        # Code-nav + git/forge tools — no MCP server; run the direct impl.
         # Confined to the workspace when one is set (same policy as read_file).
         first_line = content.split(chr(10))[0][:80]
         desc = f"{tool}: {first_line}"
