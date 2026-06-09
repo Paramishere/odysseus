@@ -207,6 +207,7 @@ class GoalRunManager:
             "use_web": bool(use_web),
             "allow_bash": bool(allow_bash),
             "max_turns": max(0, min(int(max_turns or 0), HARD_MAX_TURNS)),
+            "turn_budget": max(0, min(int(max_turns or 0), HARD_MAX_TURNS)),
             "transcript": [],
             "live_text": "",
         }
@@ -235,6 +236,9 @@ class GoalRunManager:
             task = self._tasks.get(run_id)
             if task and not task.done():
                 return _public_run(run)
+            turn_budget = int(run.get("turn_budget") or run.get("max_turns") or 0)
+            if turn_budget and int(run.get("round") or 0) >= int(run.get("max_turns") or 0):
+                run["max_turns"] = min(int(run.get("round") or 0) + turn_budget, HARD_MAX_TURNS)
             run["status"] = "continuing"
             run["error"] = None
             run["updated_at"] = now_iso()
