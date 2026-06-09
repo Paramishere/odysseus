@@ -40,8 +40,9 @@ def effective_user(request):
     API-token holders should act as their owning human account for
     ownership-scoped chat actions, not as the synthetic ``"api"`` user.
     """
-    if getattr(request.state, "api_token", False):
-        owner = getattr(request.state, "api_token_owner", None)
+    state = getattr(request, "state", None)
+    if getattr(state, "api_token", False):
+        owner = getattr(state, "api_token_owner", None)
         if owner:
             return owner
     return get_current_user(request)

@@ -279,14 +279,31 @@ def _workspace_root(args: dict[str, Any]) -> Path:
 
 
 def _workspace_path(args: dict[str, Any], *, require_file_path: bool = True) -> Path:
-    from src.tool_execution import _resolve_tool_path_in_workspace
-
     workspace = _workspace_root(args)
     raw_path = _string_arg(args, "path", required=require_file_path) or "."
+    if "\x00" in raw_path:
+        raise CompanionCommandError("Command path is invalid")
+
+    candidate = Path(os.path.expanduser(raw_path.strip()))
+    if not candidate.is_absolute():
+        candidate = workspace / candidate
+    resolved = Path(os.path.realpath(candidate))
+
     try:
-        return Path(_resolve_tool_path_in_workspace(str(workspace), raw_path))
-    except ValueError as exc:
-        raise CompanionCommandError(str(exc)) from exc
+        from src.tool_execution import _is_sensitive_path
+
+        if _is_sensitive_path(str(resolved)):
+            raise CompanionCommandError(
+                "Command path is inside a sensitive directory or matches a sensitive filename"
+            )
+    except CompanionCommandError:
+        raise
+    except Exception:
+        pass
+
+    if not _path_is_inside(resolved, str(workspace)):
+        raise CompanionCommandError("Command path is outside the workspace")
+    return resolved
 
 
 def _workspace_relative_arg(workspace: Path, raw_path: str, *, allow_selector: bool = False) -> str:
