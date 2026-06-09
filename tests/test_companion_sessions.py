@@ -2,17 +2,28 @@
 
 from types import SimpleNamespace
 
+import pytest
+from fastapi import HTTPException
+
 from companion.routes import setup_companion_routes
 
 
-def _request():
+def _request(scopes=None):
     return SimpleNamespace(
         state=SimpleNamespace(
             api_token=True,
             api_token_owner="alice",
-            api_token_scopes=["chat"],
+            api_token_scopes=scopes or ["chat"],
             current_user="api",
-        )
+        ),
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                chat_handler=object(),
+                chat_processor=object(),
+                memory_manager=object(),
+            )
+        ),
+        headers={},
     )
 
 
@@ -51,6 +62,14 @@ class _FakeManager:
 
     def get_sessions_for_user(self, owner):
         return self.sessions_by_owner.get(owner, {})
+
+    def get_session(self, session_id):
+        for sessions in self.sessions_by_owner.values():
+            if session_id in sessions:
+                session = sessions[session_id]
+                session.owner = "alice"
+                return session
+        raise KeyError(session_id)
 
     def create_session(self, **kwargs):
         self.created.append(kwargs)
@@ -123,3 +142,70 @@ def test_companion_session_create_uses_saved_endpoint_selection(monkeypatch):
     assert created["rag"] is True
     assert response["endpoint_id"] == "ep-1"
     assert response["session"]["id"] == created["session_id"]
+
+
+@pytest.mark.asyncio
+async def test_companion_goal_start_uses_existing_owned_session(monkeypatch):
+    import companion.routes as cr
+    import companion.goal_runs as goal_runs
+
+    manager = _FakeManager()
+    monkeypatch.setattr(cr, "_companion_session_manager", lambda: manager)
+
+    captured = {}
+
+    class _GoalManager:
+        async def start(self, **kwargs):
+            captured.update(kwargs)
+            return {
+                "id": "run-1",
+                "goal": kwargs["goal"],
+                "session_id": kwargs["session_id"],
+                "status": "queued",
+            }
+
+    monkeypatch.setattr(goal_runs, "get_goal_run_manager", lambda: _GoalManager())
+
+    route = _route("/api/companion/goals", "POST")
+    response = await route(
+        _request(),
+        body={
+            "goal": "Ship the mobile app",
+            "session_id": "live",
+            "use_web": True,
+            "allow_bash": False,
+        },
+    )
+
+    assert response["run"] == {
+        "id": "run-1",
+        "goal": "Ship the mobile app",
+        "session_id": "live",
+        "status": "queued",
+    }
+    assert captured["owner"] == "alice"
+    assert captured["goal"] == "Ship the mobile app"
+    assert captured["session_id"] == "live"
+    assert captured["use_web"] is True
+    assert captured["allow_bash"] is False
+    assert captured["request_context"].state.api_token_owner == "alice"
+
+
+@pytest.mark.asyncio
+async def test_companion_goal_start_requires_remote_development_for_bash(monkeypatch):
+    import companion.routes as cr
+
+    manager = _FakeManager()
+    monkeypatch.setattr(cr, "_companion_session_manager", lambda: manager)
+
+    with pytest.raises(HTTPException) as exc:
+        await _route("/api/companion/goals", "POST")(
+            _request(scopes=["chat"]),
+            body={
+                "goal": "Run checks until done",
+                "session_id": "live",
+                "allow_bash": True,
+            },
+        )
+
+    assert exc.value.status_code == 403

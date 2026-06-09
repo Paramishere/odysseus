@@ -132,6 +132,20 @@ def companion_manifest(request: Request) -> dict:
             "register_key": {"method": "POST", "path": "/api/companion/keys"},
             "revoke_key": {"method": "DELETE", "path": "/api/companion/keys/{key_id}"},
             "commands": {"method": "POST", "path": "/api/companion/commands"},
+            "goals": {"method": "GET", "path": "/api/companion/goals"},
+            "start_goal": {"method": "POST", "path": "/api/companion/goals"},
+            "goal_status": {
+                "method": "GET",
+                "path": "/api/companion/goals/{run_id}",
+            },
+            "resume_goal": {
+                "method": "POST",
+                "path": "/api/companion/goals/{run_id}/resume",
+            },
+            "stop_goal": {
+                "method": "POST",
+                "path": "/api/companion/goals/{run_id}/stop",
+            },
         },
         "features": {
             "chat": {
@@ -205,6 +219,22 @@ def companion_manifest(request: Request) -> dict:
                 "requires_replay_protection": True,
                 "requires_admin_for_workspace_files": True,
                 "intended_clients": ["pwa", "react_native"],
+            },
+            "goal_runs": {
+                "status": "server_owned_loop_ready",
+                "available": True,
+                "required_bearer_scope": "chat",
+                "requires_session_id": True,
+                "start_path": "/api/companion/goals",
+                "list_path": "/api/companion/goals",
+                "status_path": "/api/companion/goals/{run_id}",
+                "resume_path": "/api/companion/goals/{run_id}/resume",
+                "stop_path": "/api/companion/goals/{run_id}/stop",
+                "completion_markers": [
+                    "GOAL_STATUS: complete",
+                    "GOAL_STATUS: continue",
+                    "GOAL_STATUS: blocked",
+                ],
             },
         },
         "safety": {
@@ -375,8 +405,54 @@ def mint_pairing_token(owner: str, invalidate=None) -> tuple[str, str]:
     return token_id, raw_token
 
 
-def setup_companion_routes() -> APIRouter:
+def _companion_session_for_owner(owner: str, session_id: str):
+    manager = _companion_session_manager()
+    try:
+        session = manager.get_session(session_id)
+    except Exception:
+        raise HTTPException(404, "Companion session was not found")
+    if not owner_can_see(getattr(session, "owner", None), owner):
+        raise HTTPException(404, "Companion session was not found")
+    return session
+
+
+def setup_companion_routes(
+    *,
+    chat_handler=None,
+    chat_processor=None,
+    memory_manager=None,
+    memory_vector=None,
+    webhook_manager=None,
+    skills_manager=None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/companion", tags=["companion"])
+
+    def _goal_dependencies(request: Request):
+        from companion.goal_runs import GoalRunDependencies
+
+        app_state = getattr(getattr(request, "app", None), "state", None)
+        resolved_session_manager = (
+            getattr(app_state, "session_manager", None)
+            if app_state is not None
+            else None
+        ) or _companion_session_manager()
+        resolved = GoalRunDependencies(
+            session_manager=resolved_session_manager,
+            chat_handler=chat_handler or getattr(app_state, "chat_handler", None),
+            chat_processor=chat_processor or getattr(app_state, "chat_processor", None),
+            memory_manager=memory_manager or getattr(app_state, "memory_manager", None),
+            memory_vector=memory_vector if memory_vector is not None else getattr(app_state, "memory_vector", None),
+            webhook_manager=webhook_manager if webhook_manager is not None else getattr(app_state, "webhook_manager", None),
+            skills_manager=skills_manager if skills_manager is not None else getattr(app_state, "skills_manager", None),
+        )
+        missing = [
+            name
+            for name in ("chat_handler", "chat_processor", "memory_manager")
+            if getattr(resolved, name) is None
+        ]
+        if missing:
+            raise HTTPException(503, f"Goal runner dependencies are not ready: {', '.join(missing)}")
+        return resolved
 
     @router.get("/ping")
     def ping(request: Request):
@@ -527,6 +603,99 @@ def setup_companion_routes() -> APIRouter:
             "session": _session_summary(session),
             "endpoint_id": selected["endpoint_id"],
         }
+
+    @router.get("/goals")
+    def list_goal_runs(request: Request):
+        """List server-owned goal runs started by this companion owner."""
+        owner = require_companion_owner(request)
+        from companion.goal_runs import get_goal_run_manager
+
+        return {"runs": get_goal_run_manager().list_runs(owner)}
+
+    @router.post("/goals")
+    async def start_goal_run(request: Request, body: dict = Body(default_factory=dict)):
+        """Start a server-owned autonomous goal loop for an existing chat session."""
+        owner = require_companion_owner(request)
+        body = body or {}
+        goal = str(body.get("goal") or "").strip()
+        session_id = str(body.get("session_id") or "").strip()
+        if not goal:
+            raise HTTPException(400, "Goal is required")
+        if not session_id:
+            raise HTTPException(400, "session_id is required")
+        _companion_session_for_owner(owner, session_id)
+
+        allow_bash = bool(body.get("allow_bash", False))
+        if allow_bash:
+            require_remote_development_scope(request)
+
+        from companion.goal_runs import (
+            get_goal_run_manager,
+            request_context_from_companion_request,
+        )
+
+        try:
+            max_turns = int(body.get("max_turns") or 0)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "max_turns must be an integer")
+
+        try:
+            run = await get_goal_run_manager().start(
+                owner=owner,
+                goal=goal,
+                session_id=session_id,
+                use_web=bool(body.get("use_web", False)),
+                allow_bash=allow_bash,
+                max_turns=max_turns,
+                deps=_goal_dependencies(request),
+                request_context=request_context_from_companion_request(request, owner),
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"run": run}
+
+    @router.get("/goals/{run_id}")
+    def get_goal_run(request: Request, run_id: str):
+        """Return one server-owned goal run."""
+        owner = require_companion_owner(request)
+        from companion.goal_runs import get_goal_run_manager
+
+        run = get_goal_run_manager().get_run(owner, run_id)
+        if not run:
+            raise HTTPException(404, "Goal run was not found")
+        return {"run": run}
+
+    @router.post("/goals/{run_id}/resume")
+    async def resume_goal_run(request: Request, run_id: str):
+        """Resume a paused server-owned goal run."""
+        owner = require_companion_owner(request)
+        from companion.goal_runs import (
+            get_goal_run_manager,
+            request_context_from_companion_request,
+        )
+
+        try:
+            run = await get_goal_run_manager().resume(
+                owner=owner,
+                run_id=run_id,
+                deps=_goal_dependencies(request),
+                request_context=request_context_from_companion_request(request, owner),
+            )
+        except KeyError as exc:
+            raise HTTPException(404, "Goal run was not found") from exc
+        return {"run": run}
+
+    @router.post("/goals/{run_id}/stop")
+    async def stop_goal_run(request: Request, run_id: str):
+        """Stop a server-owned goal run."""
+        owner = require_companion_owner(request)
+        from companion.goal_runs import get_goal_run_manager
+
+        try:
+            run = await get_goal_run_manager().stop(owner=owner, run_id=run_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Goal run was not found") from exc
+        return {"run": run}
 
     @router.get("/keys")
     def list_keys(request: Request):

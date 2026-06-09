@@ -435,6 +435,107 @@ export async function createCompanionSession({
   return response.json();
 }
 
+export async function fetchCompanionGoalRuns({
+  baseUrl = '',
+  token,
+  fetchImpl = globalThis.fetch
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('fetch is required');
+  const response = await fetchImpl(joinUrl(baseUrl, '/api/companion/goals'), {
+    headers: authHeaders(token)
+  });
+  if (!response.ok) throw new Error(`Goal runs request failed: ${response.status}`);
+  return response.json();
+}
+
+export async function startCompanionGoalRun({
+  baseUrl = '',
+  token,
+  sessionId,
+  goal,
+  useWeb = false,
+  allowBash = false,
+  maxTurns = 0,
+  fetchImpl = globalThis.fetch
+}) {
+  if (typeof fetchImpl !== 'function') throw new Error('fetch is required');
+  if (!sessionId) throw new Error('sessionId is required');
+  if (!String(goal || '').trim()) throw new Error('goal is required');
+  const response = await fetchImpl(joinUrl(baseUrl, '/api/companion/goals'), {
+    method: 'POST',
+    headers: {
+      ...authHeaders(token),
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      session_id: sessionId,
+      goal,
+      use_web: useWeb,
+      allow_bash: allowBash,
+      max_turns: maxTurns
+    })
+  });
+  if (!response.ok) throw new Error(`Goal run start failed: ${response.status}`);
+  return response.json();
+}
+
+export async function fetchCompanionGoalRun({
+  baseUrl = '',
+  token,
+  runId,
+  fetchImpl = globalThis.fetch
+}) {
+  if (typeof fetchImpl !== 'function') throw new Error('fetch is required');
+  const cleanRunId = String(runId || '').trim();
+  if (!cleanRunId) throw new Error('runId is required');
+  const response = await fetchImpl(
+    joinUrl(baseUrl, `/api/companion/goals/${encodeURIComponent(cleanRunId)}`),
+    { headers: authHeaders(token) }
+  );
+  if (!response.ok) throw new Error(`Goal run request failed: ${response.status}`);
+  return response.json();
+}
+
+export async function resumeCompanionGoalRun({
+  baseUrl = '',
+  token,
+  runId,
+  fetchImpl = globalThis.fetch
+}) {
+  if (typeof fetchImpl !== 'function') throw new Error('fetch is required');
+  const cleanRunId = String(runId || '').trim();
+  if (!cleanRunId) throw new Error('runId is required');
+  const response = await fetchImpl(
+    joinUrl(baseUrl, `/api/companion/goals/${encodeURIComponent(cleanRunId)}/resume`),
+    {
+      method: 'POST',
+      headers: authHeaders(token)
+    }
+  );
+  if (!response.ok) throw new Error(`Goal run resume failed: ${response.status}`);
+  return response.json();
+}
+
+export async function stopCompanionGoalRun({
+  baseUrl = '',
+  token,
+  runId,
+  fetchImpl = globalThis.fetch
+}) {
+  if (typeof fetchImpl !== 'function') throw new Error('fetch is required');
+  const cleanRunId = String(runId || '').trim();
+  if (!cleanRunId) throw new Error('runId is required');
+  const response = await fetchImpl(
+    joinUrl(baseUrl, `/api/companion/goals/${encodeURIComponent(cleanRunId)}/stop`),
+    {
+      method: 'POST',
+      headers: authHeaders(token)
+    }
+  );
+  if (!response.ok) throw new Error(`Goal run stop failed: ${response.status}`);
+  return response.json();
+}
+
 export async function sendSignedCompanionCommand({
   baseUrl = '',
   token,
@@ -538,6 +639,7 @@ export function createCompanionClient({
         tokenScopes: manifest?.auth?.token_scopes || [],
         requiredBearerScope: manifest?.auth?.required_bearer_scope,
         requiredCommandScope: manifest?.auth?.required_command_scope,
+        goalRuns: manifest?.features?.goal_runs || {},
         remoteDevelopment: manifest?.features?.remote_development || {},
         signedCommands: manifest?.features?.signed_commands || {}
       };
@@ -585,6 +687,42 @@ export function createCompanionClient({
       return sendCompanionChatStream({
         ...config,
         ...params
+      });
+    },
+
+    async goalRuns() {
+      return fetchCompanionGoalRuns(config);
+    },
+
+    async startGoal({ sessionId, goal, useWeb = false, allowBash = false, maxTurns = 0 } = {}) {
+      return startCompanionGoalRun({
+        ...config,
+        sessionId,
+        goal,
+        useWeb,
+        allowBash,
+        maxTurns
+      });
+    },
+
+    async goalRun({ runId } = {}) {
+      return fetchCompanionGoalRun({
+        ...config,
+        runId
+      });
+    },
+
+    async resumeGoal({ runId } = {}) {
+      return resumeCompanionGoalRun({
+        ...config,
+        runId
+      });
+    },
+
+    async stopGoal({ runId } = {}) {
+      return stopCompanionGoalRun({
+        ...config,
+        runId
       });
     },
 

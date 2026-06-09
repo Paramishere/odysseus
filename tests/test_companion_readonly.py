@@ -299,6 +299,14 @@ def test_companion_manifest_describes_private_mobile_contract(monkeypatch):
         "method": "GET",
         "path": "/api/chat/stream_status/{session_id}",
     }
+    assert response["endpoints"]["start_goal"] == {
+        "method": "POST",
+        "path": "/api/companion/goals",
+    }
+    assert response["endpoints"]["goal_status"] == {
+        "method": "GET",
+        "path": "/api/companion/goals/{run_id}",
+    }
     assert response["features"]["chat"] == {
         "available": True,
         "streaming": True,
@@ -380,6 +388,14 @@ def test_companion_manifest_describes_private_mobile_contract(monkeypatch):
     assert remote_dev["requires_replay_protection"] is True
     assert remote_dev["requires_admin_for_workspace_files"] is True
     assert "react_native" in remote_dev["intended_clients"]
+    goal_runs = response["features"]["goal_runs"]
+    assert goal_runs["status"] == "server_owned_loop_ready"
+    assert goal_runs["available"] is True
+    assert goal_runs["required_bearer_scope"] == "chat"
+    assert goal_runs["requires_session_id"] is True
+    assert goal_runs["start_path"] == "/api/companion/goals"
+    assert goal_runs["resume_path"] == "/api/companion/goals/{run_id}/resume"
+    assert "GOAL_STATUS: complete" in goal_runs["completion_markers"]
     assert response["safety"]["host_control"] == "signed_workspace_file_control_enabled_raw_shell_disabled"
     assert response["safety"]["credential_authority"] == (
         "revocable_chat_and_remote_development_scoped_token"

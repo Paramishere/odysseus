@@ -16,6 +16,11 @@ Odysseus server offers and pair to it, without duplicating any LLM logic.
 | GET | `/api/chat/resume/{session_id}` | session or `chat` token | resume a detached active stream |
 | POST | `/api/chat/stop/{session_id}` | session or `chat` token | stop a detached active stream |
 | GET | `/api/chat/stream_status/{session_id}` | session or `chat` token | check whether a stream is active |
+| GET | `/api/companion/goals` | session or `chat` token | list server-owned goal runs |
+| POST | `/api/companion/goals` | session or `chat` token | start a server-owned goal loop for an existing owned session |
+| GET | `/api/companion/goals/{run_id}` | session or `chat` token | inspect one goal run |
+| POST | `/api/companion/goals/{run_id}/resume` | session or `chat` token | resume a paused/blocked/error goal run |
+| POST | `/api/companion/goals/{run_id}/stop` | session or `chat` token | stop a running goal run |
 | GET | `/api/companion/keys` | admin session or `chat,remote_development` token | active approved command-key metadata for the caller |
 | POST | `/api/companion/keys` | admin session or `chat,remote_development` token | register an on-device Ed25519 public key for future signed commands |
 | DELETE | `/api/companion/keys/{key_id}` | admin session or `chat,remote_development` token | revoke one of the caller's approved command keys |
@@ -45,6 +50,7 @@ It advertises:
 - the current safe read endpoints,
 - session listing/creation endpoints plus the existing chat stream/resume/stop
   endpoints for mobile chat/control state,
+- server-owned goal-run endpoints for mobile "pursue until complete" workflows,
 - the signed-command protocol, command catalogue, owner-approved public-key
   enrollment, and nonce storage,
 - and the current remote-development boundary: signed workspace file
@@ -111,21 +117,47 @@ an HTTP/SSE server with this contract:
    arbitrary model endpoint URLs from the mobile UI.
 5. Send chat turns with `POST /api/chat_stream` as multipart form data and parse
    Server-Sent Events (`data: {"delta": ...}`, `event: error`, `data: [DONE]`).
-6. For command features, generate an Ed25519 key pair on-device, register only
+6. To pursue a long-running goal, create/select an owned session, then call
+   `POST /api/companion/goals` with `session_id`, `goal`, and optional `use_web`.
+   Poll `GET /api/companion/goals/{run_id}` to render progress. The server keeps
+   issuing agent turns until the assistant returns `GOAL_STATUS: complete`,
+   `GOAL_STATUS: blocked`, the owner stops the run, or a safety turn limit pauses
+   it. `allow_bash=true` is accepted only for callers with `remote_development`.
+7. For command features, generate an Ed25519 key pair on-device, register only
    the raw base64 public key, and sign every `POST /api/companion/commands`
    request. Keep the private key in the platform/keychain-backed crypto provider.
-7. Render available commands from `manifest.features.signed_commands.commands`.
+8. Render available commands from `manifest.features.signed_commands.commands`.
    Do not hardcode command names or assume raw shell is available.
-8. Provide a local “forget device” action that deletes local token/key material.
-   Server-side revocation remains available through `DELETE
-   /api/companion/keys/{key_id}` and normal API-token management.
+9. Provide a local "forget device" action that deletes local token/key material.
+   Server-side revocation remains available through
+   `DELETE /api/companion/keys/{key_id}` and normal API-token management.
 
 For JavaScript/React Native implementations, `static/js/companionClient.js`
 contains framework-agnostic helpers for this whole flow: pairing payload parsing,
-base URL construction, manifest/model/session/key calls, signed command header
-construction, and chat stream request shaping. It intentionally injects
+base URL construction, manifest/model/session/key calls, server-owned goal-run
+calls, signed command header construction, and chat stream request shaping. It intentionally injects
 `fetch`, `FormData`, `crypto`, and `sign(payloadBytes)` so the separate mobile
 repo can use its own networking and secure-key libraries.
+
+## Server-owned goal runs
+
+`POST /api/companion/goals` starts a background loop owned by Odysseus, not by
+the phone's foreground process. The mobile app supplies an existing
+owner-visible `session_id` and a goal string. The backend appends normal user
+and assistant messages to that chat session, runs agent mode, and inspects the
+assistant's final marker after each turn:
+
+- `GOAL_STATUS: complete` marks the run complete.
+- `GOAL_STATUS: blocked` marks the run blocked until the user fixes the blocker
+  and resumes it.
+- `GOAL_STATUS: continue` or a missing marker causes the backend to issue the
+  next goal-loop turn.
+
+Run state is stored in `data/companion_goal_runs.json`; active coroutines are
+process-local, so after a server restart any in-flight run is marked paused and
+can be resumed by the owner. This is separate from `/api/companion/commands`:
+goal runs use the chat/agent privilege path, and `allow_bash=true` still
+requires the `remote_development` scope plus the normal owner tool privileges.
 
 ## Signed command protocol
 
@@ -194,7 +226,7 @@ actions without hardcoding this list.
 mobile/PWA clients. It handles pairing payload parsing, base URL construction,
 canonical JSON, SHA-256 body hashing, signed command header construction,
 manifest/model/session/key calls, signed command POSTs, key revocation, and
-FormData-shaped chat stream requests. It also exposes
+server-owned goal-run calls, plus FormData-shaped chat stream requests. It also exposes
 `createCompanionClient(...)`, a small workflow factory that can bootstrap the
 manifest, expose token scopes and mobile-renderable command metadata, register
 the current device key, list/revoke keys, list model endpoints, list/create

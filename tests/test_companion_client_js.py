@@ -347,6 +347,81 @@ def test_companion_client_fetch_helpers_shape_requests():
     ]
 
 
+def test_companion_client_goal_helpers_shape_requests():
+    out = _run_node(
+        """
+        import {
+          fetchCompanionGoalRun,
+          fetchCompanionGoalRuns,
+          resumeCompanionGoalRun,
+          startCompanionGoalRun,
+          stopCompanionGoalRun
+        } from './static/js/companionClient.js';
+
+        const calls = [];
+        const fetchImpl = async (url, options = {}) => {
+          calls.push({ url, options });
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true })
+          };
+        };
+
+        await fetchCompanionGoalRuns({
+          baseUrl: 'http://phone-host.test/',
+          token: 'ody_token',
+          fetchImpl
+        });
+        await startCompanionGoalRun({
+          baseUrl: 'http://phone-host.test/',
+          token: 'ody_token',
+          sessionId: 'session-1',
+          goal: 'Ship it',
+          useWeb: true,
+          allowBash: false,
+          fetchImpl
+        });
+        await fetchCompanionGoalRun({
+          baseUrl: 'http://phone-host.test/',
+          token: 'ody_token',
+          runId: 'run/1',
+          fetchImpl
+        });
+        await resumeCompanionGoalRun({
+          baseUrl: 'http://phone-host.test/',
+          token: 'ody_token',
+          runId: 'run/1',
+          fetchImpl
+        });
+        await stopCompanionGoalRun({
+          baseUrl: 'http://phone-host.test/',
+          token: 'ody_token',
+          runId: 'run/1',
+          fetchImpl
+        });
+        console.log(JSON.stringify(calls));
+        """
+    )
+
+    assert out[0]["url"] == "http://phone-host.test/api/companion/goals"
+    assert out[0]["options"]["headers"]["Authorization"] == "Bearer ody_token"
+    assert out[1]["url"] == "http://phone-host.test/api/companion/goals"
+    assert out[1]["options"]["method"] == "POST"
+    assert json.loads(out[1]["options"]["body"]) == {
+        "session_id": "session-1",
+        "goal": "Ship it",
+        "use_web": True,
+        "allow_bash": False,
+        "max_turns": 0,
+    }
+    assert out[2]["url"] == "http://phone-host.test/api/companion/goals/run%2F1"
+    assert out[3]["url"] == "http://phone-host.test/api/companion/goals/run%2F1/resume"
+    assert out[3]["options"]["method"] == "POST"
+    assert out[4]["url"] == "http://phone-host.test/api/companion/goals/run%2F1/stop"
+    assert out[4]["options"]["method"] == "POST"
+
+
 def test_companion_client_factory_bootstrap_and_status_methods():
     out = _run_node(
         """
@@ -375,6 +450,10 @@ def test_companion_client_factory_bootstrap_and_status_methods():
                   },
                   remote_development: {
                     status: 'signed_workspace_file_control_ready'
+                  },
+                  goal_runs: {
+                    status: 'server_owned_loop_ready',
+                    start_path: '/api/companion/goals'
                   }
                 },
                 auth: {
@@ -473,6 +552,7 @@ def test_companion_client_factory_bootstrap_and_status_methods():
     assert out["bootstrap"]["tokenScopes"] == ["chat", "remote_development"]
     assert out["bootstrap"]["requiredBearerScope"] == "chat"
     assert out["bootstrap"]["requiredCommandScope"] == "remote_development"
+    assert out["bootstrap"]["goalRuns"]["status"] == "server_owned_loop_ready"
     assert out["bootstrap"]["remoteDevelopment"]["status"] == "signed_workspace_file_control_ready"
     assert out["calls"][0]["url"] == "http://phone-host.test/api/companion/manifest"
     assert out["calls"][1]["url"] == "http://phone-host.test/api/companion/models"

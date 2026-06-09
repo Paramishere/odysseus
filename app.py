@@ -491,6 +491,11 @@ research_handler  = components["research_handler"]
 chat_handler      = components["chat_handler"]
 model_discovery   = components["model_discovery"]
 skills_manager    = components["skills_manager"]
+app.state.memory_manager = memory_manager
+app.state.memory_vector = memory_vector
+app.state.chat_processor = chat_processor
+app.state.chat_handler = chat_handler
+app.state.skills_manager = skills_manager
 
 # TTS
 from services.tts import get_tts_service
@@ -519,6 +524,7 @@ async def web_search_error_handler(request: Request, exc: WebSearchError):
 from src.webhook_manager import WebhookManager
 
 webhook_manager = WebhookManager(api_key_manager=api_key_manager)
+app.state.webhook_manager = webhook_manager
 
 # ========= INCLUDE ROUTERS =========
 
@@ -737,7 +743,14 @@ from routes.contacts_routes import setup_contacts_routes
 app.include_router(setup_contacts_routes())
 
 from companion import setup_companion_routes
-app.include_router(setup_companion_routes())
+app.include_router(setup_companion_routes(
+    chat_handler=chat_handler,
+    chat_processor=chat_processor,
+    memory_manager=memory_manager,
+    memory_vector=memory_vector,
+    webhook_manager=webhook_manager,
+    skills_manager=skills_manager,
+))
 
 # ========= ROUTES (kept in app.py) =========
 
