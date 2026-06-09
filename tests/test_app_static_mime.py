@@ -1,4 +1,5 @@
 import ast
+import json
 import mimetypes
 from pathlib import Path
 
@@ -35,3 +36,14 @@ def test_register_static_mime_types_restores_js_module_types():
             mimetypes.types_map.pop(".mjs", None)
         else:
             mimetypes.types_map[".mjs"] = original_mjs
+
+
+def test_pwa_manifest_icons_are_shipped():
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((root / "static" / "manifest.json").read_text(encoding="utf-8"))
+
+    for icon in manifest["icons"]:
+        src = icon["src"]
+        assert src.startswith("/static/")
+        path = root / src.removeprefix("/")
+        assert path.is_file(), f"Manifest icon is missing: {src}"

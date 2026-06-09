@@ -7,12 +7,38 @@ import logging
 import hashlib
 import threading
 import re
+import os
 from fastapi import HTTPException
 from typing import Optional, Dict, List, Tuple
 from src.model_context import get_context_length, DEFAULT_CONTEXT
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _read_timeout_value(
+    timeout: int | float | str | None,
+    *,
+    default: int | float | str = 300,
+) -> float | None:
+    if timeout is None:
+        return None
+    try:
+        value = float(timeout)
+    except (TypeError, ValueError):
+        try:
+            value = float(default)
+        except (TypeError, ValueError):
+            value = 300.0
+    return None if value <= 0 else value
+
 
 class LLMConfig:
     """Configuration constants for LLM operations."""
@@ -21,7 +47,7 @@ class LLMConfig:
     DEFAULT_MAX_TOKENS = 0
     MAX_RETRIES = 3
     RETRY_DELAY = 0.5
-    STREAM_TIMEOUT = 300
+    STREAM_TIMEOUT = _env_int("ODYSSEUS_STREAM_TIMEOUT", 300)
 
 
 # Cache for LLM responses
@@ -1348,7 +1374,12 @@ async def llm_call_async(
     if _is_host_dead(target_url):
         raise HTTPException(503, f"Upstream {_host_key(target_url)} marked unreachable (cooldown active)")
 
-    call_timeout = httpx.Timeout(connect=3.0, read=float(timeout), write=10.0, pool=5.0)
+    call_timeout = httpx.Timeout(
+        connect=3.0,
+        read=_read_timeout_value(timeout, default=LLMConfig.STREAM_TIMEOUT),
+        write=10.0,
+        pool=5.0,
+    )
     attempt = 0
     while attempt < max_retries:
         attempt += 1
@@ -1468,7 +1499,12 @@ async def stream_llm(url: str, model: str, messages: List[Dict], temperature: fl
 
     # Short connect timeout: a reachable peer answers SYN in <100ms even on
     # Tailscale. 3s is plenty; 30s let one dead upstream wedge the UI.
-    stream_timeout = httpx.Timeout(connect=3.0, read=float(timeout), write=30.0, pool=5.0)
+    stream_timeout = httpx.Timeout(
+        connect=3.0,
+        read=_read_timeout_value(timeout, default=LLMConfig.STREAM_TIMEOUT),
+        write=30.0,
+        pool=5.0,
+    )
 
     if _is_host_dead(target_url):
         yield f'event: error\ndata: {json.dumps({"error": f"Upstream {_host_key(target_url)} unreachable (cooldown active)", "status": 503})}\n\n'

@@ -14,13 +14,37 @@ from core.database import Session as DBSession, ModelEndpoint
 from src.llm_core import normalize_model_id
 from src.endpoint_resolver import normalize_base
 from src.context_compactor import maybe_compact, trim_for_context
-from src.auth_helpers import get_current_user
+from src.auth_helpers import get_current_user as _get_current_user
 from src.prompt_security import untrusted_context_message
 from routes.prefs_routes import _load_for_user as load_prefs_for_user
 
 from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
+
+
+def get_current_user(request):
+    """Project-local shim that preserves the auth-helper boundary for tests.
+
+    Some existing unit tests patch ``routes.chat_helpers.get_current_user``
+    directly; routing this symbol through a local wrapper keeps those tests
+    and call sites compatible while preserving behavior from
+    ``src.auth_helpers``.
+    """
+    return _get_current_user(request)
+
+
+def effective_user(request):
+    """Resolve token-auth'd requests to the token's owning user.
+
+    API-token holders should act as their owning human account for
+    ownership-scoped chat actions, not as the synthetic ``"api"`` user.
+    """
+    if getattr(request.state, "api_token", False):
+        owner = getattr(request.state, "api_token_owner", None)
+        if owner:
+            return owner
+    return get_current_user(request)
 
 
 # ── Data containers ────────────────────────────────────────────────────── #
@@ -78,7 +102,7 @@ def _enforce_chat_privileges(request, sess) -> None:
     which means unrestricted allowed_models / zero cap -> no-op for them.
     """
     try:
-        user = get_current_user(request)
+        user = effective_user(request)
     except Exception:
         user = None
     if not user:
@@ -342,7 +366,7 @@ def fire_message_event(request, webhook_manager, session_id: str, sess, message:
             "session_id": session_id, "model": sess.model, "message": message[:2000],
         }))
     from src.event_bus import fire_event
-    user = get_current_user(request)
+    user = effective_user(request)
     fire_event("message_sent", user)
 
 
@@ -546,7 +570,7 @@ async def build_chat_context(
         fire_message_event(request, webhook_manager, session_id, sess, message, compare_mode)
 
     # Resolve user prefs
-    user = get_current_user(request)
+    user = effective_user(request)
     uprefs = load_prefs_for_user(user)
 
     # Memory enabled?

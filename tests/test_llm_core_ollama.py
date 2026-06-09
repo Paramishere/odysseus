@@ -43,6 +43,13 @@ def test_llm_call_posts_native_ollama_payload(monkeypatch):
     assert seen["json"]["options"] == {"temperature": 0.2, "num_predict": 7}
 
 
+def test_read_timeout_zero_disables_timeout():
+    assert llm_core._read_timeout_value(0) is None
+    assert llm_core._read_timeout_value("0") is None
+    assert llm_core._read_timeout_value(120) == 120.0
+    assert llm_core._read_timeout_value("bad", default=42) == 42.0
+
+
 # ---------------------------------------------------------------------------
 # Tool-call argument serialization for native Ollama
 #

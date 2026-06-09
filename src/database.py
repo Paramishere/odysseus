@@ -16,6 +16,8 @@ from core.database import (  # explicit re-exports for IDE/type-checker visibili
     McpServer,
     Comparison,
     ApiToken,
+    CompanionCommandNonce,
+    CompanionDeviceKey,
     Signature,
     Webhook,
     UserTool,

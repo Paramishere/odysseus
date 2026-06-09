@@ -72,6 +72,9 @@ output.txt.txt
 !docs/**/*.jpg
 !docs/**/*.gif
 !docs/**/*.webp
+# …and shipped PWA icons referenced by static/manifest.json.
+!static/icon-192.png
+!static/icon-512.png
 
 # Reports and temp files
 reports/
