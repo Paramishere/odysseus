@@ -270,6 +270,23 @@ class AuthManager:
                 logger.info(f"Revoked {removed} API token(s) owned by deleted user '{username}'")
         except Exception:
             logger.warning(f"Failed to revoke API tokens for deleted user '{username}'")
+        # Revoke companion signed-command keys too. They are separate from the
+        # chat-scoped bearer token so a deleted user cannot keep an approved
+        # mobile device key registered for future host-control routes.
+        try:
+            from companion.keys import delete_owner_device_keys
+            from core.database import get_db_session
+            with get_db_session() as db:
+                removed_keys, removed_nonces = delete_owner_device_keys(db, username)
+            if removed_keys:
+                logger.info(
+                    "Revoked %d companion key(s) and %d nonce(s) owned by deleted user '%s'",
+                    removed_keys,
+                    removed_nonces,
+                    username,
+                )
+        except Exception:
+            logger.warning(f"Failed to revoke companion keys for deleted user '{username}'")
         logger.info(f"Deleted user '{username}' (by {requesting_user}); revoked {revoked} active session(s)")
         return True
 

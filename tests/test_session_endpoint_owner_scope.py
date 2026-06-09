@@ -49,9 +49,15 @@ def test_chat_endpoint_recovery_paths_are_owner_scoped():
     chat_routes = (root / "routes" / "chat_routes.py").read_text(encoding="utf-8")
     chat_helpers = (root / "routes" / "chat_helpers.py").read_text(encoding="utf-8")
 
+    assert "from src.auth_helpers import effective_user" in chat_routes
     assert "def _clear_orphaned_session_endpoint(sess, owner:" in chat_routes
     assert "def _recover_empty_session_model(sess, session_id: str, owner:" in chat_routes
     assert "q = owner_filter(q, ModelEndpoint, owner)" in chat_routes
-    assert "resolve_session_auth(sess, session, owner=get_current_user(request))" in chat_routes
+    assert "owner = effective_user(request)" in chat_routes
+    assert "resolve_session_auth(sess, session, owner=owner)" in chat_routes
+    assert "def _require_chat_scope_for_api_token(request:" in chat_routes
+    assert chat_routes.count("_require_chat_scope_for_api_token(request)") >= 6
+    assert "def effective_user(" in chat_helpers
+    assert "user = effective_user(request)" in chat_helpers
     assert "def resolve_session_auth(sess, session_id: str, owner:" in chat_helpers
     assert "update_q = update_q.filter(DBSession.owner == owner)" in chat_helpers

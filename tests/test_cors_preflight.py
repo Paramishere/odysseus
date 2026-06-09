@@ -9,6 +9,7 @@ it uses. Guard it so the bypass can't silently regress.
 
 import os
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -28,3 +29,19 @@ def test_real_methods_are_never_preflight():
     headers = {"access-control-request-method": "POST"}
     for method in ("GET", "POST", "PUT", "DELETE", "PATCH"):
         assert is_cors_preflight(method, headers) is False
+
+
+def test_companion_signed_command_headers_are_cors_allowed():
+    app_source = (Path(__file__).resolve().parents[1] / "app.py").read_text(
+        encoding="utf-8",
+    )
+    for header in (
+        "X-Odysseus-Command-Version",
+        "X-Odysseus-Command-Key-Id",
+        "X-Odysseus-Command-Timestamp",
+        "X-Odysseus-Command-Nonce",
+        "X-Odysseus-Command-Signature",
+        "X-Tz-Name",
+        "X-Tz-Offset",
+    ):
+        assert header in app_source
