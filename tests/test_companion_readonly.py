@@ -240,7 +240,14 @@ def test_info_route_advertises_manifest_contract(monkeypatch):
 
 
 def test_companion_manifest_describes_private_mobile_contract(monkeypatch):
+    import companion.commands as companion_commands
+
     monkeypatch.setattr(companion_routes, "get_current_user", lambda request: "api")
+    monkeypatch.setattr(
+        companion_commands,
+        "companion_workspace_roots",
+        lambda: ["/workspace/alpha", "/workspace/beta"],
+    )
     req = _request(
         api_token=True,
         api_token_owner="alice",
@@ -316,6 +323,7 @@ def test_companion_manifest_describes_private_mobile_contract(monkeypatch):
         "status_path": "/api/chat/stream_status/{session_id}",
         "request_body": "multipart_form_data",
         "required_bearer_scope": "chat",
+        "agent_bash_requires_remote_development": True,
     }
     assert response["features"]["sessions"] == {"list": True, "create": True}
     signed_commands = response["features"]["signed_commands"]
@@ -354,6 +362,10 @@ def test_companion_manifest_describes_private_mobile_contract(monkeypatch):
         "pytest",
     ]
     assert signed_commands["raw_shell_enabled"] is False
+    assert signed_commands["allowed_workspace_roots"] == [
+        "/workspace/alpha",
+        "/workspace/beta",
+    ]
     assert signed_commands["mutating_commands_enabled"] is True
     assert signed_commands["mutating_commands"] == ["edit_file"]
     assert signed_commands["workspace_exec_enabled"] is True
@@ -380,7 +392,13 @@ def test_companion_manifest_describes_private_mobile_contract(monkeypatch):
     assert remote_dev["read_only_commands_enabled"] is True
     assert remote_dev["mutating_commands_enabled"] is True
     assert remote_dev["workspace_exec_enabled"] is True
+    assert remote_dev["allowed_workspace_roots"] == [
+        "/workspace/alpha",
+        "/workspace/beta",
+    ]
     assert remote_dev["raw_shell_enabled"] is False
+    assert remote_dev["agent_bash_enabled"] is True
+    assert remote_dev["agent_bash_requires_remote_development"] is True
     assert remote_dev["chat_stream_path"] == "/api/chat_stream"
     assert remote_dev["command_path"] == "/api/companion/commands"
     assert remote_dev["required_bearer_scope"] == "remote_development"
@@ -393,6 +411,7 @@ def test_companion_manifest_describes_private_mobile_contract(monkeypatch):
     assert goal_runs["available"] is True
     assert goal_runs["required_bearer_scope"] == "chat"
     assert goal_runs["requires_session_id"] is True
+    assert goal_runs["allow_bash_requires_remote_development"] is True
     assert goal_runs["start_path"] == "/api/companion/goals"
     assert goal_runs["resume_path"] == "/api/companion/goals/{run_id}/resume"
     assert "GOAL_STATUS: complete" in goal_runs["completion_markers"]

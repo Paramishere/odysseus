@@ -196,6 +196,25 @@ def test_extra_root_still_blocks_sensitive(tmp_path):
             _resolve_tool_path("~/.ssh/authorized_keys")
 
 
+def test_auto_workspace_roots_include_repo_collection_parent(tmp_path):
+    from src.tool_execution import _tool_path_roots
+
+    collection = tmp_path / "workspace-collection"
+    odysseus_repo = collection / "odysseus"
+    sibling_repo = collection / "adventure-capital"
+    third_repo = collection / "odysseus-expo"
+    for repo in (odysseus_repo, sibling_repo, third_repo):
+        (repo / ".git").mkdir(parents=True)
+
+    with patch("src.tool_execution.BASE_DIR", f"{odysseus_repo}{os.sep}"), patch(
+        "src.settings.get_setting",
+        return_value=[],
+    ):
+        roots = _tool_path_roots()
+
+    assert os.path.realpath(str(collection)) in roots
+
+
 # ── Integration: dispatch-level tests ────────────────────────────────
 
 @pytest.mark.asyncio

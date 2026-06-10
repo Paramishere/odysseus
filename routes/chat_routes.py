@@ -63,6 +63,17 @@ def _require_chat_scope_for_api_token(request: Request) -> None:
         raise HTTPException(403, "API token is not scoped for chat")
 
 
+def _require_remote_development_scope_for_bash(request: Request, allow_bash: object) -> None:
+    """Bearer callers may request bash only with remote_development scope."""
+    if str(allow_bash).lower() != "true":
+        return
+    if not getattr(request.state, "api_token", False):
+        return
+    scopes = set(getattr(request.state, "api_token_scopes", []) or [])
+    if "remote_development" not in scopes:
+        raise HTTPException(403, "API token is not scoped for remote development bash")
+
+
 def _stream_set(session_id: str, **fields) -> None:
     """Update fields on the active-stream entry for `session_id`, or
     no-op if the entry has already been popped. Using .get() avoids a
@@ -475,6 +486,7 @@ def setup_chat_routes(
         # Plan mode is a modifier on agent mode — it only makes sense with tools.
         if plan_mode:
             chat_mode = "agent"
+        _require_remote_development_scope_for_bash(request, allow_bash)
         # An approved plan being EXECUTED: the frontend sends the checklist back
         # on each turn so we can pin it in context. This way a long plan on a
         # weak model survives history truncation — the agent can always re-read

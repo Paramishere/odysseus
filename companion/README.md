@@ -132,11 +132,16 @@ an HTTP/SSE server with this contract:
    issuing agent turns until the assistant returns `GOAL_STATUS: complete`,
    `GOAL_STATUS: blocked`, the owner stops the run, or a safety turn limit pauses
    it. `allow_bash=true` is accepted only for callers with `remote_development`.
+   The same scope also permits `/api/chat_stream` turns that request
+   `allow_bash=true`; signed-command raw shell remains disabled.
 7. For command features, generate an Ed25519 key pair on-device, register only
    the raw base64 public key, and sign every `POST /api/companion/commands`
    request. Keep the private key in the platform/keychain-backed crypto provider.
-8. Render available commands from `manifest.features.signed_commands.commands`.
-   Do not hardcode command names or assume raw shell is available.
+8. Render available commands from `manifest.features.signed_commands.commands`
+   and prefer `manifest.features.remote_development.allowed_workspace_roots`
+   (or the signed-command mirror of that field) when the client needs a
+   workspace picker. Do not hardcode command names or workspace paths, and do
+   not assume raw shell is available.
 9. Provide a local "forget device" action that deletes local token/key material.
    Server-side revocation remains available through
    `DELETE /api/companion/keys/{key_id}` and normal API-token management.

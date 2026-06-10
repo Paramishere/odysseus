@@ -81,11 +81,12 @@ def companion_manifest(request: Request) -> dict:
     surface.
     """
     from core.constants import APP_VERSION
-    from companion.commands import command_definitions
+    from companion.commands import command_definitions, companion_workspace_roots
 
     api_token = bool(getattr(request.state, "api_token", False))
     token_scopes = sorted(set(getattr(request.state, "api_token_scopes", []) or []))
     command_catalog = command_definitions()
+    workspace_roots = companion_workspace_roots()
     return {
         "name": "odysseus",
         "version": APP_VERSION,
@@ -157,6 +158,7 @@ def companion_manifest(request: Request) -> dict:
                 "status_path": "/api/chat/stream_status/{session_id}",
                 "request_body": "multipart_form_data",
                 "required_bearer_scope": "chat",
+                "agent_bash_requires_remote_development": True,
             },
             "sessions": {"list": True, "create": True},
             "models": {"read": True},
@@ -171,6 +173,7 @@ def companion_manifest(request: Request) -> dict:
                 "canonical_payload": "json_body_sha256_v1",
                 "allowed_commands": [item["name"] for item in command_catalog],
                 "commands": command_catalog,
+                "allowed_workspace_roots": workspace_roots,
                 "raw_shell_enabled": False,
                 "mutating_commands_enabled": any(
                     bool(item.get("mutating")) for item in command_catalog
@@ -211,7 +214,10 @@ def companion_manifest(request: Request) -> dict:
                 "workspace_exec_enabled": any(
                     item.get("mode") == "workspace_exec" for item in command_catalog
                 ),
+                "allowed_workspace_roots": workspace_roots,
                 "raw_shell_enabled": False,
+                "agent_bash_enabled": True,
+                "agent_bash_requires_remote_development": True,
                 "chat_stream_path": "/api/chat_stream",
                 "command_path": "/api/companion/commands",
                 "required_bearer_scope": _pairing.REMOTE_DEVELOPMENT_SCOPE,
@@ -225,6 +231,7 @@ def companion_manifest(request: Request) -> dict:
                 "available": True,
                 "required_bearer_scope": "chat",
                 "requires_session_id": True,
+                "allow_bash_requires_remote_development": True,
                 "start_path": "/api/companion/goals",
                 "list_path": "/api/companion/goals",
                 "status_path": "/api/companion/goals/{run_id}",

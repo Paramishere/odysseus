@@ -20,7 +20,7 @@ from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 
 from src.tool_security import is_public_blocked_tool, owner_is_admin_or_single_user
 from src.tool_policy import ToolPolicy
-from src.constants import MAX_OUTPUT_CHARS, MAX_READ_CHARS, MAX_DIFF_LINES, DATA_DIR
+from src.constants import MAX_OUTPUT_CHARS, MAX_READ_CHARS, MAX_DIFF_LINES, DATA_DIR, BASE_DIR
 from src.tool_utils import _truncate, get_mcp_manager
 
 # Persistent working directory for agent subprocesses.
@@ -163,6 +163,46 @@ _SENSITIVE_FILE_PATTERNS: tuple[str, ...] = (
 )
 
 
+def _direct_child_git_repo_count(root: str, *, stop_after: int = 2) -> int:
+    """Count direct child directories that look like git repositories."""
+    count = 0
+    try:
+        with os.scandir(root) as it:
+            for entry in it:
+                if entry.name.startswith(".") or not entry.is_dir(follow_symlinks=False):
+                    continue
+                if os.path.isdir(os.path.join(entry.path, ".git")):
+                    count += 1
+                    if count >= stop_after:
+                        return count
+    except OSError:
+        return 0
+    return count
+
+
+def _auto_workspace_collection_roots() -> list[str]:
+    """Auto-discover a sibling-repo collection root for this Odysseus checkout.
+
+    If Odysseus itself lives inside a directory that contains multiple git
+    repositories, treat that parent as a safe development root. This keeps the
+    mobile companion dynamic on machines that organize code as sibling repos
+    (for example `~/LocalCode/<repo>`), without hard-coding a user-specific
+    absolute path and without widening access all the way to `$HOME`.
+    """
+    try:
+        repo_root = os.path.realpath(BASE_DIR.rstrip(os.sep))
+        parent = os.path.dirname(repo_root)
+        home = os.path.realpath(os.path.expanduser("~"))
+    except OSError:
+        return []
+
+    if not parent or parent in {repo_root, home, os.path.dirname(home)}:
+        return []
+    if _direct_child_git_repo_count(parent) < 2:
+        return []
+    return [parent]
+
+
 def _is_sensitive_path(resolved: str) -> bool:
     """Return True if *resolved* falls under a sensitive directory or
     matches a sensitive filename — regardless of what root it sits under.
@@ -186,7 +226,9 @@ def _is_sensitive_path(resolved: str) -> bool:
 def _tool_path_roots() -> list[str]:
     """Return the list of directory roots that read_file / write_file
     may touch. Default: project data/ + system temp dirs. Extra roots
-    are loaded from the ``tool_path_extra_roots`` setting.
+    are loaded from the ``tool_path_extra_roots`` setting. When the
+    Odysseus checkout lives inside a sibling-repo collection, that parent
+    directory is auto-discovered as an additional development root.
     """
     roots: list[str] = []
 
@@ -207,6 +249,10 @@ def _tool_path_roots() -> list[str]:
     tmpdir = os.environ.get("TMPDIR")
     if tmpdir:
         roots.append(tmpdir)
+
+    # Auto-discovered sibling-repo workspace collection (for example
+    # ~/LocalCode when Odysseus lives at ~/LocalCode/odysseus).
+    roots.extend(_auto_workspace_collection_roots())
 
     # Opt-in extra roots from settings.
     try:

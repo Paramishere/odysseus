@@ -18,6 +18,7 @@ from fastapi import HTTPException
 
 CHAT_ROUTES = Path(__file__).resolve().parent.parent / "routes" / "chat_routes.py"
 CHAT_SCOPE_GUARD = "_require_chat_scope_for_api_token"
+REMOTE_DEV_BASH_GUARD = "_require_remote_development_scope_for_bash"
 
 
 def _source_tree() -> ast.Module:
@@ -41,6 +42,23 @@ def _load_scope_guard():
     return namespace[CHAT_SCOPE_GUARD]
 
 
+def _load_remote_dev_bash_guard():
+    tree = _source_tree()
+    helper = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == REMOTE_DEV_BASH_GUARD
+    )
+    module = ast.Module(body=[helper], type_ignores=[])
+    ast.fix_missing_locations(module)
+    namespace = {
+        "HTTPException": HTTPException,
+        "Request": object,
+    }
+    exec(compile(module, str(CHAT_ROUTES), "exec"), namespace)
+    return namespace[REMOTE_DEV_BASH_GUARD]
+
+
 def _request(*, api_token=False, scopes=None):
     state = {"api_token": api_token}
     if scopes is not None:
@@ -58,6 +76,29 @@ def test_chat_scope_guard_allows_chat_scoped_bearer_tokens():
     guard = _load_scope_guard()
 
     guard(_request(api_token=True, scopes=["documents:read", "chat"]))
+
+
+def test_remote_dev_bash_guard_allows_non_bash_requests():
+    guard = _load_remote_dev_bash_guard()
+
+    guard(_request(api_token=True, scopes=["chat"]), "false")
+
+
+def test_remote_dev_bash_guard_allows_remote_development_bearer_tokens():
+    guard = _load_remote_dev_bash_guard()
+
+    guard(_request(api_token=True, scopes=["chat", "remote_development"]), "true")
+
+
+@pytest.mark.parametrize("scopes", [None, [], ["chat"], ["documents:read", "chat"]])
+def test_remote_dev_bash_guard_rejects_missing_remote_development(scopes):
+    guard = _load_remote_dev_bash_guard()
+
+    with pytest.raises(HTTPException) as exc:
+        guard(_request(api_token=True, scopes=scopes), "true")
+
+    assert exc.value.status_code == 403
+    assert "remote development" in str(exc.value.detail)
 
 
 @pytest.mark.parametrize("scopes", [None, [], ["documents:read"], ["memory:read"]])
