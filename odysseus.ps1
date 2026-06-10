@@ -3,9 +3,9 @@
   Unified Odysseus Windows launcher.
 
   Preferred usage:
-    .\odysseus run -Launch native -Host 127.0.0.1 -Port 7000
+    .\odysseus run --launch native --host 127.0.0.1 --port 7000
     .\odysseus # Same as above (uses defaults)
-    .\odysseus update -Launch docker
+    .\odysseus update --launch docker
     .\odysseus add-to-path
     .\odysseus remove-from-path
     .\odysseus add-autostart
@@ -18,7 +18,7 @@ param(
     [ValidateSet("run", "update", "add-to-path", "remove-from-path", "add-autostart", "remove-autostart", "help")]
     [string]$Command = "run",
 
-    [Parameter(Position = 1)]
+    [Parameter()]
     [ValidateSet("run", "update", "add-to-path", "remove-from-path", "add-autostart", "remove-autostart", "help")]
     [string]$SubCommand,
 
@@ -31,13 +31,12 @@ param(
     [ValidatePattern('^(localhost|(?=.{1,253}$)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|(?:\d{1,3}\.){3}\d{1,3})$')]
     [string]$BindHost = "127.0.0.1",
 
-    # Legacy compatibility flags
+    # Legacy/compatibility flags
     [switch]$Update,
-    [switch]$AddToPath,
-    [switch]$RemoveFromPath,
-    [switch]$AddAutostart,
-    [switch]$RemoveAutostart,
-    [switch]$Help
+    [switch]$Help,
+
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [string[]]$RemainingArgs
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,7 +60,6 @@ function Show-CommandHelp {
         [string[]]$Options,
         [string[]]$Examples
     )
-
 @"
 Odysseus Windows launcher
 
@@ -99,31 +97,37 @@ function Show-Help($SubCommand) {
                 -Options @(
                     "-Launch native|docker|docker-nvidia|docker-amd   Default: native",
                     "-Host <host>                                     Default: 127.0.0.1",
-                    "-Port <port>                                     Default: 7000",
-                    "-OpenBrowser                                     Open browser window"
+                    "-Port <port>                                     Default: 7000"
                 ) `
                 -Examples @(
                     ".\odysseus run",
-                    ".\odysseus run -Launch docker -Port 8080"
+                    ".\odysseus run --launch docker --port 8080"
                 )
         }
 
         "update" {
-            Show-NoOptionsHelp -Name "update" `
+            Show-CommandHelp -Name "update" `
                 -Description "Pull latest changes and refresh dependencies" `
+                -Options @(
+                    "-Launch native|docker|docker-nvidia|docker-amd   Default: native"
+                ) `
+                -Examples @(
+                    ".\odysseus update",
+                    ".\odysseus update --launch docker"
+                )
         }
 
         "add-autostart" {
-            Show-CommandHelp -Name $SubCommand `
+            Show-CommandHelp -Name "add-autostart" `
                 -Description "Register Windows Scheduled Task at user logon" `
                 -Options @(
-                    "-Launch native|docker|docker-nvidia|docker-amd     Default: native",
-                    "-Host <host>                                       Default: 127.0.0.1",
-                    "-Port <port>                                       Default: 7000"
+                    "--launch native|docker|docker-nvidia|docker-amd     Default: native",
+                    "--host <host>                                       Default: 127.0.0.1",
+                    "--port <port>                                       Default: 7000"
                 ) `
                 -Examples @(
-                    ".\odysseus $SubCommand",
-                    ".\odysseus $SubCommand -Host 0.0.0.0 -Port 8080"
+                    ".\odysseus add-autostart",
+                    ".\odysseus add-autostart --host 0.0.0.0 --port 8080"
                 )
         }
 
@@ -143,6 +147,10 @@ function Show-Help($SubCommand) {
         }
 
         default {
+            if ($SubCommand -and $SubCommand -ne "help") {
+                Write-Host "Unknown command for help: $SubCommand" -ForegroundColor Red
+            }
+
 @"
 Odysseus Windows launcher
 
@@ -431,18 +439,79 @@ function Remove-Autostart {
     Write-Host "Autostart task removed: $taskName"
 }
 
-# Map legacy flags to subcommands when explicitly requested
+# Map legacy Update flag to Command
 if ($Update) { $Command = "update" }
-if ($AddToPath) { $Command = "add-to-path" }
-if ($RemoveFromPath) { $Command = "remove-from-path" }
-if ($AddAutostart) { $Command = "add-autostart" }
-if ($RemoveAutostart) { $Command = "remove-autostart" }
-if ($Help) { $SubCommand = "help" }
 
-if ($SubCommand -eq "help") {
-    $SubCommand = $Command
-    $Command = "help"
+# Parse GNU-style flags from RemainingArgs
+if ($RemainingArgs) {
+    for ($i = 0; $i -lt $RemainingArgs.Length; $i++) {
+        $token = $RemainingArgs[$i]
+
+        # Long option with value: --name value
+        if ($token -match '^--([A-Za-z0-9][A-Za-z0-9-]*)$') {
+            $opt = $matches[1].ToLower()
+
+            switch ($opt) {
+                'launch' {
+                    if ($i + 1 -lt $RemainingArgs.Length) {
+                        $Launch = $RemainingArgs[$i + 1]
+                        $i++
+                    }
+                }
+                'port' {
+                    if ($i + 1 -lt $RemainingArgs.Length) {
+                        $Port = [int]$RemainingArgs[$i + 1]
+                        $i++
+                    }
+                }
+                'host' {
+                    if ($i + 1 -lt $RemainingArgs.Length) {
+                        $BindHost = $RemainingArgs[$i + 1]
+                        $i++
+                    }
+                }
+                'help' { $Help = $true }
+                default {
+                    Write-Host "Unknown long option: --$opt"
+                }
+            }
+        }
+        # Long option with equals: --name=value
+        elseif ($token -match '^--([A-Za-z0-9][A-Za-z0-9-]*)=(.+)$') {
+            $opt = $matches[1].ToLower()
+            $val = $matches[2]
+
+            switch ($opt) {
+                'launch' { $Launch = $val }
+                'port' { $Port = [int]$val }
+                'host' { $BindHost = $val }
+                default { Write-Host "Unknown long option: --$opt" }
+            }
+        }
+        elseif (@("help", "-h", "/h", "/?") -contains $token.ToLower()) {
+             $Help = $true
+        }
+        elseif ($Command -eq "help" -and -not $SubCommand) {
+             $SubCommand = $token.ToLower()
+        }
+        else {
+            # Non-option leftover; you can handle positional extras here if needed
+            Write-Host "Leftover token: $token"
+        }
+    }
 }
+
+# Handle help flag
+if ($Help) { 
+    if($Command -ne "help") { 
+        $SubCommand = $Command
+        $Command = "help"
+    }
+}
+
+Write-Host "Command: $Command, SubCommand: $SubCommand, Launch: $Launch, Host: $BindHost, Port: $Port, Help: $Help" -ForegroundColor Green
+
+exit 0
 
 switch ($Command) {
     "run" {
@@ -465,7 +534,6 @@ switch ($Command) {
     }
     "help" {
         Show-Help $SubCommand
-        exit 0
     }
     default {
         Show-Help $SubCommand
