@@ -55,10 +55,6 @@ find_tailscale_bin() {
         printf '%s\n' "$TAILSCALE_BIN"
         return 0
     fi
-    if command -v tailscale >/dev/null 2>&1; then
-        command -v tailscale
-        return 0
-    fi
     for app in /Applications/Tailscale.app "$HOME/Applications/Tailscale.app"; do
         [ -d "$app/Contents/MacOS" ] || continue
         for bin in "$app/Contents/MacOS/tailscale" "$app/Contents/MacOS/Tailscale"; do
@@ -72,6 +68,10 @@ find_tailscale_bin() {
             return 0
         fi
     done
+    if command -v tailscale >/dev/null 2>&1; then
+        command -v tailscale
+        return 0
+    fi
     return 1
 }
 
@@ -194,14 +194,17 @@ if [ "$DO_SERVE" -eq 1 ] || [ -z "$BASE_URL" ]; then
         echo "Install Tailscale and sign this Mac into your tailnet first, or pass --base-url with an existing private HTTPS origin."
         exit 1
     fi
-    TAILSCALE_SOCKET_RESOLVED="$(detect_tailscale_socket || true)"
-    if [ -n "$TAILSCALE_SOCKET_RESOLVED" ]; then
-        TAILSCALE_ARGS+=("--socket=$TAILSCALE_SOCKET_RESOLVED")
-    fi
 fi
 
 if [ -z "$BASE_URL" ]; then
-    STATUS_JSON="$("$TAILSCALE_BIN_RESOLVED" "${TAILSCALE_ARGS[@]}" status --json 2>/dev/null || true)"
+    STATUS_JSON="$("$TAILSCALE_BIN_RESOLVED" status --json 2>/dev/null || true)"
+    if [ -z "$STATUS_JSON" ]; then
+        TAILSCALE_SOCKET_RESOLVED="$(detect_tailscale_socket || true)"
+        if [ -n "$TAILSCALE_SOCKET_RESOLVED" ]; then
+            TAILSCALE_ARGS=("--socket=$TAILSCALE_SOCKET_RESOLVED")
+            STATUS_JSON="$("$TAILSCALE_BIN_RESOLVED" "${TAILSCALE_ARGS[@]}" status --json 2>/dev/null || true)"
+        fi
+    fi
     if [ -z "$STATUS_JSON" ]; then
         echo "Could not read Tailscale status."
         echo "Make sure Tailscale is running and this Mac is signed into your tailnet."
@@ -254,7 +257,11 @@ if [ -z "$BASE_URL" ]; then
 fi
 
 if [ "$DO_SERVE" -eq 1 ]; then
-    "$TAILSCALE_BIN_RESOLVED" "${TAILSCALE_ARGS[@]}" serve --bg --yes "http://127.0.0.1:$PORT" >/dev/null
+    if [ "${#TAILSCALE_ARGS[@]}" -gt 0 ]; then
+        "$TAILSCALE_BIN_RESOLVED" "${TAILSCALE_ARGS[@]}" serve --bg --yes "http://127.0.0.1:$PORT" >/dev/null
+    else
+        "$TAILSCALE_BIN_RESOLVED" serve --bg --yes "http://127.0.0.1:$PORT" >/dev/null
+    fi
 fi
 
 write_env_value "COMPANION_BASE_URL" "$BASE_URL"

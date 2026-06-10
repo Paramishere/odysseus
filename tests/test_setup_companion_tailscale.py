@@ -102,6 +102,46 @@ def test_setup_companion_tailscale_warns_for_rootless_userspace_mode(tmp_path: p
     assert "Warning: detected rootless/userspace Tailscale (TUN=false)." in proc.stdout
 
 
+def test_setup_companion_tailscale_prefers_default_daemon_over_custom_socket(tmp_path: pathlib.Path):
+    (tmp_path / ".env").write_text("APP_PORT=7860\n", encoding="utf-8")
+    log_path = tmp_path / "tailscale.log"
+    tailscale_path = tmp_path / "tailscale"
+    tailscale_path.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/bin/sh
+            set -eu
+            if [ "$1" = "status" ] && [ "$2" = "--json" ]; then
+              printf '%s' '{{"TUN":true,"Self":{{"DNSName":"odysseus-mac.taildc85bf.ts.net."}}}}'
+              exit 0
+            fi
+            if [ "${{1#--socket=}}" != "$1" ]; then
+              echo "unexpected socket usage" >> "{log_path}"
+              exit 1
+            fi
+            if [ "$1" = "serve" ]; then
+              printf '%s\\n' "$@" >> "{log_path}"
+              exit 0
+            fi
+            exit 1
+            """
+        ),
+        encoding="utf-8",
+    )
+    tailscale_path.chmod(0o755)
+
+    proc = _run_script(
+        tmp_path,
+        extra_env={
+            "TAILSCALE_BIN": str(tailscale_path),
+            "TAILSCALE_SOCKET": str(tmp_path / "should-not-be-used.sock"),
+        },
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert "unexpected socket usage" not in log_path.read_text(encoding="utf-8")
+
+
 def test_setup_companion_tailscale_accepts_manual_base_url_without_cli(tmp_path: pathlib.Path):
     (tmp_path / ".env").write_text("APP_PORT=7860\n", encoding="utf-8")
 
