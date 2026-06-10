@@ -77,7 +77,12 @@ $($Examples -join "`n")
 "@ | Write-Host
 }
 
-function Show-NoOptionsHelp($Name, $Description) {
+function Show-NoOptionsHelp {
+    param (
+        [string]$Name,
+        [string]$Description
+    )
+
     Show-CommandHelp -Name $Name `
         -Description $Description `
         -Options @(
@@ -88,7 +93,9 @@ function Show-NoOptionsHelp($Name, $Description) {
         )
 }
 
-function Show-Help($SubCommand) {
+function Show-Help {
+    param([string]$SubCommand)
+
     switch ($SubCommand) {
 
         "run" {
