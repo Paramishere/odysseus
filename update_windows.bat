@@ -4,7 +4,7 @@ setlocal
 pushd "%~dp0" >nul
 
 echo [DEPRECATED] update_windows.bat is a deprecated means to update the docker path/route.
-echo              Use: odysseus update -Launch docker
+echo              Use: odysseus update --launch docker
 echo.
 
 if exist "%~dp0odysseus.cmd" (
