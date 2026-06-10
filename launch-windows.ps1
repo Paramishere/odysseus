@@ -7,8 +7,6 @@
 param(
     [int]$Port = 7000,
     [string]$BindHost = "127.0.0.1",
-    [ValidateSet("native", "docker", "docker-nvidia", "docker-amd")]
-    [string]$Launch = "native",
     [switch]$Update
 )
 
@@ -16,7 +14,7 @@ $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 
 Write-Host "[DEPRECATED] launch-windows.ps1 is deprecated." -ForegroundColor Yellow
-Write-Host "             Use: .\odysseus run -Launch <mode> -Host <host> -Port <port>" -ForegroundColor Yellow
+Write-Host "             Use: .\odysseus run --host <host> --port <port>" -ForegroundColor Yellow
 Write-Host ""
 
 $target = Join-Path $PSScriptRoot "odysseus.ps1"
@@ -26,9 +24,9 @@ if (-not (Test-Path $target)) {
 }
 
 if ($Update) {
-    & $target update -Launch $Launch -Host $BindHost -Port $Port
+    & $target update -Launch native -Host $BindHost -Port $Port
 } else {
-    & $target run -Launch $Launch -Host $BindHost -Port $Port
+    & $target run -Launch native -Host $BindHost -Port $Port
 }
 
 exit $LASTEXITCODE
