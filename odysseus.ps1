@@ -509,10 +509,6 @@ if ($Help) {
     }
 }
 
-Write-Host "Command: $Command, SubCommand: $SubCommand, Launch: $Launch, Host: $BindHost, Port: $Port, Help: $Help" -ForegroundColor Green
-
-exit 0
-
 switch ($Command) {
     "run" {
         Invoke-Run -RequestedLaunch $Launch -BindHost $BindHost -BindPort $Port
