@@ -168,6 +168,37 @@ ODYSSEUS_SKIP_RUN_HINT=1 ./venv/bin/python setup.py
 #     server on the port next to Ollama, since the default port is 11434 and that's busy (because of ollama).
 MACHINE_ARCH="$(uname -m)"
 APFEL_PID=""
+OLLAMA_PID=""
+CHROMA_PID=""
+CHROMA_LOG="${TMPDIR:-/tmp}/odysseus-chroma.log"
+OLLAMA_LOG="${TMPDIR:-/tmp}/odysseus-ollama.log"
+
+if [ -x "./venv/bin/chroma" ]; then
+    if (exec 3<>"/dev/tcp/127.0.0.1/8100") 2>/dev/null; then
+        echo "▶ ChromaDB already running on port 8100"
+    else
+        echo "▶ Starting ChromaDB in the background on port 8100…"
+        echo "  logging to $CHROMA_LOG"
+        nohup ./venv/bin/chroma run --host 127.0.0.1 --port 8100 --path ./data/chroma >"$CHROMA_LOG" 2>&1 &
+        CHROMA_PID=$!
+    fi
+else
+    echo "▶ ChromaDB CLI is not installed in the venv; vector features may be degraded."
+fi
+
+if command -v ollama >/dev/null 2>&1; then
+    if (exec 3<>"/dev/tcp/127.0.0.1/11434") 2>/dev/null; then
+        echo "▶ Ollama already running on port 11434"
+    else
+        echo "▶ Starting Ollama in the background on port 11434…"
+        echo "  logging to $OLLAMA_LOG"
+        nohup ollama serve >"$OLLAMA_LOG" 2>&1 &
+        OLLAMA_PID=$!
+    fi
+else
+    echo "▶ Ollama is not installed; local chat models will be unavailable until you install it."
+fi
+
 if [ "$MACHINE_ARCH" = "arm64" ]; then
     if command -v apfel >/dev/null 2>&1; then
         APFEL_LOG="${TMPDIR:-/tmp}/odysseus-apfel.log"
@@ -224,10 +255,14 @@ fi
 # Setup is done — drop the setup-failure handler, and clean up the background
 # opener when the server exits or the user presses Ctrl+C.
 trap - ERR
-trap '[ -n "$POLLER_PID" ] && kill "$POLLER_PID" 2>/dev/null; [ -n "$APFEL_PID" ] && kill "$APFEL_PID" 2>/dev/null' EXIT INT TERM
+trap '[ -n "$POLLER_PID" ] && kill "$POLLER_PID" 2>/dev/null; [ -n "$APFEL_PID" ] && kill "$APFEL_PID" 2>/dev/null; [ -n "$OLLAMA_PID" ] && kill "$OLLAMA_PID" 2>/dev/null; [ -n "$CHROMA_PID" ] && kill "$CHROMA_PID" 2>/dev/null' EXIT INT TERM
 
 echo
 echo "▶ Starting Odysseus — it will open in your browser at $URL"
+echo "  Companion pair page: $URL/api/companion/pair"
+if [ -n "${COMPANION_BASE_URL:-}" ]; then
+    echo "  Private companion origin: ${COMPANION_BASE_URL}"
+fi
 if [ -n "$TAILSCALE_URL" ]; then
     echo "  Tailscale/LAN URL: $TAILSCALE_URL"
 fi

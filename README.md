@@ -102,7 +102,7 @@ It launches at `http://127.0.0.1:7860`. To expose it to your phone over a truste
 
 ```bash
 ODYSSEUS_HOST=0.0.0.0 ./start-macos.sh
-# then open http://<tailscale-ip>:7860
+# then open http://<lan-ip>:7860 on the same Wi-Fi
 ```
 
 The script also reads `.env` at startup, so `APP_BIND=0.0.0.0` and `APP_PORT`
@@ -114,6 +114,18 @@ expose this port directly to the public internet. To build a clickable app wrapp
 ```bash
 ./build-macos-app.sh
 ```
+
+For the Expo/iPhone companion over Tailscale, prefer a private HTTPS origin instead of a raw Tailscale IP:
+
+```bash
+./scripts/setup-companion-tailscale.sh
+# restart Odysseus if it is already running, then mint a fresh QR from:
+# http://127.0.0.1:7860/api/companion/pair
+```
+
+That helper configures `tailscale serve` for `http://127.0.0.1:7860`, writes
+`COMPANION_BASE_URL=https://<machine>.ts.net` into `.env`, and makes the pairing
+QR advertise the private `ts.net` origin the mobile app already prefers.
 
 <details>
 <summary>Cookbook, GPU, Ollama, and troubleshooting notes</summary>
@@ -310,18 +322,36 @@ If `chromadb-client` (the lightweight HTTP-only package) is installed alongside 
 ```
 
 ### HTTPS + LAN/Tailscale exposure
-To expose Odysseus on a local network or Tailscale with HTTPS:
+For the mobile companion over Tailscale, keep Odysseus on loopback and let
+Tailscale terminate private HTTPS for you:
+
+1. Install Tailscale on the Mac and sign into your tailnet.
+2. Run:
+   ```bash
+   ./scripts/setup-companion-tailscale.sh
+   ```
+3. Restart Odysseus so it reloads `.env`, then mint a fresh pairing code from
+   `http://127.0.0.1:7860/api/companion/pair`.
+
+That path keeps the raw Odysseus app port private, publishes a trusted
+`https://<machine>.ts.net` origin inside the tailnet, and makes the QR payload
+include `base_url` for the mobile app.
+
+If you need direct HTTPS on a LAN IP without Tailscale, use local certificates
+instead:
+
 1. Change the bind address to `0.0.0.0` in `.env` (`APP_BIND=0.0.0.0` or `ODYSSEUS_HOST=0.0.0.0`).
-2. Generate a locally-trusted cert for your LAN/Tailscale IPs using [mkcert](https://github.com/FiloSottile/mkcert):
+2. Generate a locally-trusted cert for your LAN IPs using [mkcert](https://github.com/FiloSottile/mkcert):
    ```bash
    mkcert -install
-   mkcert -cert-file cert.pem -key-file key.pem 192.168.1.100 tailscale-ip
+   mkcert -cert-file cert.pem -key-file key.pem 192.168.1.100
    ```
 3. Run `uvicorn` with the generated certs:
    ```bash
    python -m uvicorn app:app --host 0.0.0.0 --port 7000 --ssl-certfile=cert.pem --ssl-keyfile=key.pem
    ```
-4. Install the `mkcert` CA on any other device you want to access Odysseus from (e.g., for iOS, email the `rootCA.pem` to yourself, install the profile, and trust it in Certificate Trust Settings).
+4. Install the `mkcert` CA on any other device you want to access Odysseus from
+   (for iOS, install the profile and trust it in Certificate Trust Settings).
 
 ### Optional Dependencies
 `requirements-optional.txt` contains packages that unlock extra features. It is not installed by default.

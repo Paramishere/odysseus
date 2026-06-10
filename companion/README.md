@@ -98,6 +98,10 @@ Notes:
   `COMPANION_BASE_URL` to a private Tailscale/WireGuard/authenticated-proxy
   origin such as `https://odysseus.example.ts.net`. Direct public internet
   exposure with only the bearer token is not supported.
+- For a Mac running Tailscale locally, the clean path is `tailscale serve`
+  proxying `http://127.0.0.1:<port>`, with `COMPANION_BASE_URL` set to the
+  resulting `https://<machine>.ts.net` origin. The mobile app will prefer that
+  `base_url` and ignore the LAN `host`/`port` fallback.
 
 ## Mobile repo handoff checklist
 
