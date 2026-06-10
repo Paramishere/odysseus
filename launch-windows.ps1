@@ -16,7 +16,7 @@ $ErrorActionPreference = "Stop"
 Set-Location -Path $PSScriptRoot
 
 Write-Host "[DEPRECATED] launch-windows.ps1 is deprecated." -ForegroundColor Yellow
-Write-Host "             Use: .\odysseus.ps1 run -Launch <mode> -Host <host> -Port <port>" -ForegroundColor Yellow
+Write-Host "             Use: .\odysseus run -Launch <mode> -Host <host> -Port <port>" -ForegroundColor Yellow
 Write-Host ""
 
 $target = Join-Path $PSScriptRoot "odysseus.ps1"

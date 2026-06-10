@@ -3,12 +3,13 @@
   Unified Odysseus Windows launcher.
 
   Preferred usage:
-    .\odysseus.ps1 run -Launch native -Host 127.0.0.1 -Port 7000
-    .\odysseus.ps1 update -Launch docker
-    .\odysseus.ps1 add-to-path
-    .\odysseus.ps1 remove-from-path
-    .\odysseus.ps1 add-autostart
-    .\odysseus.ps1 remove-autostart
+    .\odysseus run -Launch native -Host 127.0.0.1 -Port 7000
+    .\odysseus # Same as above (uses defaults)
+    .\odysseus update -Launch docker
+    .\odysseus add-to-path
+    .\odysseus remove-from-path
+    .\odysseus add-autostart
+    .\odysseus remove-autostart
 
   Backward-compatible aliases are accepted via legacy flags.
 #>
@@ -17,15 +18,18 @@ param(
     [ValidateSet("run", "update", "add-to-path", "remove-from-path", "add-autostart", "remove-autostart", "help")]
     [string]$Command = "run",
 
+    [Parameter(Position = 1)]
+    [ValidateSet("run", "update", "add-to-path", "remove-from-path", "add-autostart", "remove-autostart", "help")]
+    [string]$SubCommand,
+
     [ValidateSet("native", "docker", "docker-nvidia", "docker-amd")]
     [string]$Launch = "native",
 
     [int]$Port = 7000,
 
     [Alias("Host")]
+    [ValidatePattern('^(localhost|(?=.{1,253}$)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|(?:\d{1,3}\.){3}\d{1,3})$')]
     [string]$BindHost = "127.0.0.1",
-
-    [switch]$NoLaunch,
 
     # Legacy compatibility flags
     [switch]$Update,
@@ -50,33 +54,116 @@ function Fail($msg) {
     exit 1
 }
 
-function Show-Help {
-    @"
+function Show-CommandHelp {
+    param (
+        [string]$Name,
+        [string]$Description,
+        [string[]]$Options,
+        [string[]]$Examples
+    )
+
+@"
 Odysseus Windows launcher
 
 Usage:
-  .\odysseus.ps1 <command> [options]
+  .\odysseus $Name [options]
+
+Description:
+  $Description
+
+Options:
+$($Options -join "`n")
+
+Examples:
+$($Examples -join "`n")
+"@ | Write-Host
+}
+
+function Show-NoOptionsHelp($Name, $Description) {
+    Show-CommandHelp -Name $Name `
+        -Description $Description `
+        -Options @(
+            "(none)"
+        ) `
+        -Examples @(
+            ".\odysseus $Name"
+        )
+}
+
+function Show-Help($SubCommand) {
+    switch ($SubCommand) {
+
+        "run" {
+            Show-CommandHelp -Name "run" `
+                -Description "Create/refresh environment and run the app" `
+                -Options @(
+                    "-Launch native|docker|docker-nvidia|docker-amd   Default: native",
+                    "-Host <host>                                     Default: 127.0.0.1",
+                    "-Port <port>                                     Default: 7000",
+                    "-OpenBrowser                                     Open browser window"
+                ) `
+                -Examples @(
+                    ".\odysseus run",
+                    ".\odysseus run -Launch docker -Port 8080"
+                )
+        }
+
+        "update" {
+            Show-NoOptionsHelp -Name "update" `
+                -Description "Pull latest changes and refresh dependencies" `
+        }
+
+        "add-autostart" {
+            Show-CommandHelp -Name $SubCommand `
+                -Description "Register Windows Scheduled Task at user logon" `
+                -Options @(
+                    "-Launch native|docker|docker-nvidia|docker-amd     Default: native",
+                    "-Host <host>                                       Default: 127.0.0.1",
+                    "-Port <port>                                       Default: 7000"
+                ) `
+                -Examples @(
+                    ".\odysseus $SubCommand",
+                    ".\odysseus $SubCommand -Host 0.0.0.0 -Port 8080"
+                )
+        }
+
+        "remove-autostart" {
+            Show-NoOptionsHelp -Name $SubCommand `
+                -Description "Remove Windows Scheduled Task"
+        }
+
+        "add-to-path" {
+            Show-NoOptionsHelp -Name $SubCommand `
+                -Description "Add this repo path to User PATH"
+        }
+
+        "remove-from-path" {
+            Show-NoOptionsHelp -Name $SubCommand `
+                -Description "Remove this repo path from User PATH"
+        }
+
+        default {
+@"
+Odysseus Windows launcher
+
+Usage:
+  .\odysseus <command> [options]
 
 Commands:
-  run               Create/refresh env and run the app
-  update            Pull latest changes and refresh runtime dependencies
-  add-to-path       Add this repo path to User PATH
-  remove-from-path  Remove this repo path from User PATH
-  add-autostart     Register Windows Scheduled Task at user logon
-  remove-autostart  Remove Windows Scheduled Task
-  help              Show this help
+  run               Run the app
+  update            Update app and dependencies
+  add-to-path       Add repo to PATH
+  remove-from-path  Remove repo from PATH
+  add-autostart     Enable autostart
+  remove-autostart  Disable autostart
+  help              Show help
 
-Options (run/update):
-    -Launch native|docker|docker-nvidia|docker-amd     Default: native
-    -Host <host>                                       Default: 127.0.0.1
-    -Port <port>                                       Default: 7000
-    -NoLaunch                                          (update only) do not launch after update
-
-Notes:
-  - docker-amd is not supported on Windows (ROCm Docker needs /dev/kfd).
-  - Backward-compatible flags are accepted: -Update, -AddToPath, -RemoveFromPath,
-    -AddAutostart, -RemoveAutostart, -BindHost.
+Get command-specific help:
+  .\odysseus help run
+  .\odysseus run help
 "@ | Write-Host
+        }
+    }
 }
 
 function Find-GitBash {
@@ -169,12 +256,12 @@ function Ensure-NativeRuntime {
     }
 
     Write-Step "Installing dependencies"
-    & $venvPy -m pip install --upgrade pip --quiet
-    & $venvPy -m pip install -r requirements.txt
+    & $venvPy -m pip install --upgrade pip --quiet | Out-Host
+    & $venvPy -m pip install -r requirements.txt | Out-Host
     if ($LASTEXITCODE -ne 0) { Fail "Dependency install failed. Scroll up for the pip error." }
 
     Write-Step "Running first-time setup"
-    & $venvPy setup.py
+    & $venvPy setup.py | Out-Host
     if ($LASTEXITCODE -ne 0) { Fail "setup.py failed." }
 
     if (-not (Find-GitBash)) {
@@ -187,33 +274,35 @@ function Ensure-NativeRuntime {
     return $venvPy
 }
 
-function Resolve-DockerComposeFile {
+function Resolve-DockerComposeArgs {
     param([string]$RequestedLaunch)
 
     if ($RequestedLaunch -eq "docker-amd") {
-        Fail "docker-amd is not supported on Windows. ROCm Docker requires Linux kernel devices (/dev/kfd). Use: .\odysseus.ps1 run -Launch native"
+        Fail "docker-amd is not supported on Windows. ROCm Docker requires Linux kernel devices (/dev/kfd). Use: .\odysseus run -Launch native"
     }
 
     if ($RequestedLaunch -eq "docker-nvidia") {
-        return "docker-compose.yml:docker/gpu.nvidia.yml"
+        return @("-f", "docker-compose.yml", "-f", "docker/gpu.nvidia.yml")
     }
 
     if ($RequestedLaunch -eq "docker") {
         $hasNvidia = $false
+
         $nvidiaCmd = Get-Command nvidia-smi -ErrorAction SilentlyContinue
         if ($nvidiaCmd) {
             & $nvidiaCmd.Source 1>$null 2>$null
             if ($LASTEXITCODE -eq 0) { $hasNvidia = $true }
         }
+
         if ($hasNvidia) {
             Write-Host "NVIDIA GPU detected - using docker/gpu.nvidia.yml"
-            return "docker-compose.yml:docker/gpu.nvidia.yml"
+            return @("-f", "docker-compose.yml", "-f", "docker/gpu.nvidia.yml")
         }
+
         Write-Host "No NVIDIA Docker runtime detected - using CPU docker-compose.yml"
-        return "docker-compose.yml"
     }
 
-    return "docker-compose.yml"
+    return @("-f", "docker-compose.yml")
 }
 
 function Invoke-Run {
@@ -221,23 +310,38 @@ function Invoke-Run {
 
     if ($RequestedLaunch -eq "native") {
         $venvPy = Ensure-NativeRuntime
-        Write-Step ("Starting Odysseus at http://{0}:{1}" -f $BindHost, $BindPort)
+        Write-Step ("Odysseus available at http://{0}:{1}" -f $BindHost, $BindPort)
         Write-Host "Press Ctrl+C to stop."
         Write-Host ""
+
         & $venvPy -m uvicorn app:app --host $BindHost --port $BindPort
+        
         return
     }
-
+    
     Write-Step "Starting Docker deployment"
-    $composeFile = Resolve-DockerComposeFile -RequestedLaunch $RequestedLaunch
-    $env:COMPOSE_FILE = $composeFile
-    docker compose up -d
+
+    # Only set APP_BIND if user explicitly wants it network-accessible
+    if ($BindHost -eq "0.0.0.0") {
+        $env:APP_BIND = "0.0.0.0"
+    } elseif ($BindHost -ne "127.0.0.1") {
+        Fail "Docker launch on Windows supports -Host values of 127.0.0.1 or 0.0.0.0 only. Received: $BindHost"
+    }
+
+    $env:APP_PORT = $BindPort
+
+    $composeArgs = Resolve-DockerComposeArgs -RequestedLaunch $RequestedLaunch
+
+    docker compose @composeArgs up -d
+
     if ($LASTEXITCODE -ne 0) { Fail "docker compose up failed." }
+
     Write-Host "Docker services started."
+    Write-Step ("Odysseus available at http://{0}:{1}" -f $BindHost, $BindPort)
 }
 
 function Invoke-Update {
-    param([string]$RequestedLaunch, [switch]$SkipLaunch)
+    param([string]$RequestedLaunch)
 
     Write-Step "Pulling latest code"
     git pull --ff-only
@@ -247,30 +351,23 @@ function Invoke-Update {
     if ($RequestedLaunch -eq "native") {
         $nativeVenvPy = Ensure-NativeRuntime
         Write-Step "Refreshing dependencies"
-        & $nativeVenvPy -m pip install -r requirements.txt
+        & $nativeVenvPy -m pip install -r requirements.txt | Out-Host
         if ($LASTEXITCODE -ne 0) { Fail "Dependency refresh failed." }
-    } else {
-        Write-Step "Rebuilding Docker services"
-        $composeFile = Resolve-DockerComposeFile -RequestedLaunch $RequestedLaunch
-        $env:COMPOSE_FILE = $composeFile
-        docker compose up -d --build
-        if ($LASTEXITCODE -ne 0) { Fail "docker compose up -d --build failed." }
 
-        Write-Step "Pruning dangling Docker images"
-        docker image prune -f
-        if ($LASTEXITCODE -ne 0) { Fail "docker image prune failed." }
+        return
     }
+    
+    Write-Step "Rebuilding Docker services"
 
-    if (-not $SkipLaunch) {
-        if ($RequestedLaunch -eq "native") {
-            Write-Step ("Starting Odysseus at http://{0}:{1}" -f $BindHost, $Port)
-            Write-Host "Press Ctrl+C to stop."
-            Write-Host ""
-            & $nativeVenvPy -m uvicorn app:app --host $BindHost --port $Port
-        } else {
-            Invoke-Run -RequestedLaunch $RequestedLaunch -BindHost $BindHost -BindPort $Port
-        }
-    }
+    $composeArgs = Resolve-DockerComposeArgs -RequestedLaunch $RequestedLaunch
+
+    docker compose @composeArgs up -d --build
+    
+    if ($LASTEXITCODE -ne 0) { Fail "docker compose up -d --build failed." }
+
+    Write-Step "Pruning dangling Docker images"
+    docker image prune -f
+    if ($LASTEXITCODE -ne 0) { Fail "docker image prune failed." }
 }
 
 function Add-ToPath {
@@ -316,7 +413,7 @@ function Add-Autostart {
     $shellExe = if ($pwsh) { $pwsh.Source } else { "powershell.exe" }
 
     $scriptPath = Join-Path $PSScriptRoot "odysseus.ps1"
-    $argString = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptPath`" run -Launch native -BindHost $BindHost -Port $Port"
+    $argString = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptPath`" run -Launch `"$Launch`" -BindHost `"$BindHost`" -Port `"$Port`""
     $taskRun = "`"$shellExe`" $argString"
 
     schtasks /Create /TN $taskName /SC ONLOGON /TR $taskRun /F | Out-Null
@@ -340,10 +437,11 @@ if ($AddToPath) { $Command = "add-to-path" }
 if ($RemoveFromPath) { $Command = "remove-from-path" }
 if ($AddAutostart) { $Command = "add-autostart" }
 if ($RemoveAutostart) { $Command = "remove-autostart" }
+if ($Help) { $SubCommand = "help" }
 
-if ($Help -or $Command -eq "help") {
-    Show-Help
-    exit 0
+if ($SubCommand -eq "help") {
+    $SubCommand = $Command
+    $Command = "help"
 }
 
 switch ($Command) {
@@ -351,7 +449,7 @@ switch ($Command) {
         Invoke-Run -RequestedLaunch $Launch -BindHost $BindHost -BindPort $Port
     }
     "update" {
-        Invoke-Update -RequestedLaunch $Launch -SkipLaunch:$NoLaunch
+        Invoke-Update -RequestedLaunch $Launch
     }
     "add-to-path" {
         Add-ToPath
@@ -365,8 +463,12 @@ switch ($Command) {
     "remove-autostart" {
         Remove-Autostart
     }
+    "help" {
+        Show-Help $SubCommand
+        exit 0
+    }
     default {
-        Show-Help
+        Show-Help $SubCommand
         exit 1
     }
 }
