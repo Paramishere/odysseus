@@ -101,7 +101,12 @@ Notes:
 - For a Mac running Tailscale locally, the clean path is `tailscale serve`
   proxying `http://127.0.0.1:<port>`, with `COMPANION_BASE_URL` set to the
   resulting `https://<machine>.ts.net` origin. The mobile app will prefer that
-  `base_url` and ignore the LAN `host`/`port` fallback.
+  `base_url` first and fall back to LAN `host`/`port` only when the remote
+  origin is unreachable.
+- Prefer the full `Tailscale.app` install with the macOS network extension.
+  Rootless/userspace `tailscaled` can leave the `ts.net` origin working only
+  through Tailscale's local proxy on the host, so Safari or plain `curl` on the
+  Mac may fail even when the tailnet endpoint itself is healthy.
 
 ## Mobile repo handoff checklist
 

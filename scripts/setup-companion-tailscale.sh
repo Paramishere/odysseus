@@ -186,6 +186,7 @@ fi
 TAILSCALE_BIN_RESOLVED=""
 TAILSCALE_SOCKET_RESOLVED=""
 TAILSCALE_ARGS=()
+TAILSCALE_TUN_ENABLED=""
 if [ "$DO_SERVE" -eq 1 ] || [ -z "$BASE_URL" ]; then
     TAILSCALE_BIN_RESOLVED="$(find_tailscale_bin || true)"
     if [ -z "$TAILSCALE_BIN_RESOLVED" ]; then
@@ -206,6 +207,23 @@ if [ -z "$BASE_URL" ]; then
         echo "Make sure Tailscale is running and this Mac is signed into your tailnet."
         exit 1
     fi
+    TAILSCALE_TUN_ENABLED="$("$PYTHON_BIN" - "$STATUS_JSON" <<'PY'
+import json
+import sys
+
+try:
+    data = json.loads(sys.argv[1])
+except json.JSONDecodeError:
+    print("")
+    raise SystemExit(0)
+
+tun = data.get("TUN")
+if isinstance(tun, bool):
+    print("true" if tun else "false")
+else:
+    print("")
+PY
+)"
     DNS_NAME="$("$PYTHON_BIN" - "$STATUS_JSON" <<'PY'
 import json
 import sys
@@ -254,6 +272,15 @@ if [ "$DO_SERVE" -eq 1 ]; then
 fi
 if [ -n "$TAILSCALE_SOCKET_RESOLVED" ]; then
     echo "  Tailscale socket: $TAILSCALE_SOCKET_RESOLVED"
+fi
+if [ "$TAILSCALE_TUN_ENABLED" = "false" ]; then
+    echo
+    echo "Warning: detected rootless/userspace Tailscale (TUN=false)."
+    echo "The private ts.net origin can still work for tailnet devices, but normal"
+    echo "macOS browsers and curl on this host may not resolve it unless they go"
+    echo "through Tailscale's local proxy. For reliable system-wide testing and"
+    echo "cleaner mobile debugging, prefer the full Tailscale.app install with the"
+    echo "network extension enabled, then rerun this setup helper."
 fi
 if [ "$APP_BIND_VALUE" != "127.0.0.1" ] && [ "$APP_BIND_VALUE" != "localhost" ]; then
     echo

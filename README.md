@@ -126,6 +126,10 @@ For the Expo/iPhone companion over Tailscale, prefer a private HTTPS origin inst
 That helper configures `tailscale serve` for `http://127.0.0.1:7860`, writes
 `COMPANION_BASE_URL=https://<machine>.ts.net` into `.env`, and makes the pairing
 QR advertise the private `ts.net` origin the mobile app already prefers.
+Prefer the full macOS `Tailscale.app` install with its network extension over a
+rootless/userspace daemon. The userspace path can leave `https://<machine>.ts.net`
+working only through Tailscale's local proxy on the host, which makes Safari or
+plain `curl` checks fail locally and turns mobile pairing debugging into guesswork.
 
 <details>
 <summary>Cookbook, GPU, Ollama, and troubleshooting notes</summary>
@@ -336,6 +340,13 @@ Tailscale terminate private HTTPS for you:
 That path keeps the raw Odysseus app port private, publishes a trusted
 `https://<machine>.ts.net` origin inside the tailnet, and makes the QR payload
 include `base_url` for the mobile app.
+
+If `setup-companion-tailscale.sh` warns that `TUN=false`, you are running a
+rootless/userspace Tailscale daemon. That mode can still expose the Odysseus
+origin to tailnet devices, but normal DNS resolution on the Mac may fail for
+the same `ts.net` URL. For system-wide browser checks and cleaner mobile
+debugging, switch the host to the full `Tailscale.app` install and rerun the
+helper.
 
 If you need direct HTTPS on a LAN IP without Tailscale, use local certificates
 instead:

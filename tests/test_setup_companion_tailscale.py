@@ -36,7 +36,7 @@ def test_setup_companion_tailscale_derives_dns_and_writes_env(tmp_path: pathlib.
               shift
             fi
             if [ "$1" = "status" ] && [ "$2" = "--json" ]; then
-              printf '%s' '{{"Self":{{"DNSName":"odysseus-mac.taildc85bf.ts.net."}}}}'
+              printf '%s' '{{"TUN":true,"Self":{{"DNSName":"odysseus-mac.taildc85bf.ts.net."}}}}'
               exit 0
             fi
             if [ "$1" = "serve" ]; then
@@ -66,6 +66,40 @@ def test_setup_companion_tailscale_derives_dns_and_writes_env(tmp_path: pathlib.
         "--yes",
         "http://127.0.0.1:8123",
     ]
+
+
+def test_setup_companion_tailscale_warns_for_rootless_userspace_mode(tmp_path: pathlib.Path):
+    (tmp_path / ".env").write_text("APP_PORT=7860\n", encoding="utf-8")
+    tailscale_path = tmp_path / "tailscale"
+    tailscale_path.write_text(
+        textwrap.dedent(
+            """\
+            #!/bin/sh
+            set -eu
+            if [ "${1#--socket=}" != "$1" ]; then
+              shift
+            fi
+            if [ "$1" = "status" ] && [ "$2" = "--json" ]; then
+              printf '%s' '{"TUN":false,"Self":{"DNSName":"odysseus-mac.taildc85bf.ts.net."}}'
+              exit 0
+            fi
+            if [ "$1" = "serve" ]; then
+              exit 0
+            fi
+            exit 1
+            """
+        ),
+        encoding="utf-8",
+    )
+    tailscale_path.chmod(0o755)
+
+    proc = _run_script(
+        tmp_path,
+        extra_env={"TAILSCALE_BIN": str(tailscale_path)},
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert "Warning: detected rootless/userspace Tailscale (TUN=false)." in proc.stdout
 
 
 def test_setup_companion_tailscale_accepts_manual_base_url_without_cli(tmp_path: pathlib.Path):
