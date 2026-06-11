@@ -73,6 +73,15 @@ binds the web UI to `127.0.0.1` by default. If the port is taken, set
 `APP_PORT=7001` in `.env` and recreate the container. Set `APP_BIND=0.0.0.0`
 only when you intentionally want LAN/reverse-proxy access.
 
+
+
+# TODO: [AQUI SERÁ IMPLEMENTADA A MELHORIA NA DOCUMENTAÇÃO]
+# Contribuidor: [João Vitor de Oliveira Francisco]
+
+print("=== INÍCIO DA ÁREA DE MELHORIA ===")
+print("Guia de troubleshooting do Docker será adicionado aqui")
+print("=== FIM DA ÁREA DE MELHORIA ===")
+
 ### Native Linux / macOS
 ```bash
 git clone https://github.com/pewdiepie-archdaemon/odysseus.git
@@ -329,7 +338,7 @@ To expose Odysseus on a local network or Tailscale with HTTPS:
 | Package | Feature unlocked |
 |---------|-----------------|
 | `faster-whisper` | Local speech-to-text (microphone -> text) via the "local" STT provider. |
-| `duckduckgo-search` | DuckDuckGo as a search provider option. |
+| `ddgs` | DuckDuckGo as a search provider option. |
 | `PyMuPDF` | PDF page rendering in the side viewer panel and form-filling. (Note: AGPL-3.0) |
 | `markitdown` | Office/EPUB document text extraction (converts .docx/.xlsx/.pptx/.xls/.epub to Markdown). |
 
