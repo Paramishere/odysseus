@@ -28,3 +28,33 @@ def test_cpu_only_drops_gpu_only_flags():
     # The CUDA unified-memory env must be suppressed for CPU-only too.
     assert "f.unified_mem && !_cpuOnly" in text, \
         "GGML_CUDA_ENABLE_UNIFIED_MEMORY must be gated on !_cpuOnly"
+
+
+def test_local_windows_platform_fallback_uses_windows_command_builder():
+    text = SRC.read_text(encoding="utf-8")
+
+    assert "function _browserLocalPlatform()" in text
+    assert "if (/win/i.test(hint)) return 'windows';" in text
+    assert "if (!hostOrTask || hostOrTask === 'local') return _localPlatformFallback();" in text
+    assert "if (!s.platform) s.platform = _browserLocalPlatform();" in text
+    assert "platform: _browserLocalPlatform()" in text
+    assert "const py = _isWindows() ? 'python' : 'python3';" in text
+    assert "if (_isWindows()) {\n      cmd += _lcpServer;" in text
+
+
+def test_llama_cpp_python_cache_types_use_integer_enums():
+    text = SRC.read_text(encoding="utf-8")
+
+    assert "const _llamaCppPythonType = (v) => ({" in text
+    assert "q4_0: '2'" in text
+    assert "q8_0: '8'" in text
+    assert "const _lcpKv = _llamaCppPythonType(_kv);" in text
+    assert "--type_k ${_lcpKv} --type_v ${_lcpKv}" in text
+    assert "--type_k ${_kv} --type_v ${_kv}" not in text
+
+
+def test_diffusers_is_not_blocked_on_windows_dependencies_panel():
+    text = SRC.read_text(encoding="utf-8")
+
+    assert "const _winUnsupported = new Set(['hf_transfer', 'vllm', 'rembg', 'gfpgan']);" in text
+    assert "new Set(['diffusers'" not in text

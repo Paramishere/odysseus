@@ -114,6 +114,18 @@ function _setCookbookOpening(on) {
 // True for the local server entry (empty / "local" / "localhost" host).
 function _isLocalEntry(s) { return !s || !s.host || s.host === 'local' || s.host.toLowerCase() === 'localhost'; }
 
+function _browserLocalPlatform() {
+  if (typeof navigator === 'undefined') return '';
+  const hint = `${navigator.platform || ''} ${navigator.userAgent || ''}`;
+  if (/win/i.test(hint)) return 'windows';
+  return '';
+}
+
+function _localPlatformFallback() {
+  const localSrv = (_envState.servers || []).find(_isLocalEntry);
+  return localSrv?.platform || _envState.platform || _browserLocalPlatform();
+}
+
 // Resolve a dropdown option value to a server entry. New option values are
 // stable per-profile keys, so same-host SSH profiles stay distinguishable.
 // Host strings and numeric indices remain accepted for stale saved state.
@@ -209,7 +221,7 @@ function _getPort(hostOrTask) {
 
 /** Get platform for a given host (or task object). Returns 'windows', 'termux', 'linux', or '' */
 export function _getPlatform(hostOrTask) {
-  if (!hostOrTask) return _envState.platform || '';
+  if (!hostOrTask || hostOrTask === 'local') return _localPlatformFallback();
   if (typeof hostOrTask === 'object') return hostOrTask.platform || _getPlatform(hostOrTask.remoteServerKey || hostOrTask.remoteHost);
   const selected = hostOrTask === _envState.remoteHost ? _selectedServer() : null;
   const srv = selected || _serverByVal(hostOrTask);
@@ -513,6 +525,16 @@ export function _buildServeCmd(f, modelName, backend) {
       const s = String(v || '').replace(/\s+/g, '');
       return /^\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?)*$/.test(s) ? s : '';
     };
+    const _llamaCppPythonType = (v) => ({
+      f32: '0', f16: '1',
+      q4_0: '2', q4_1: '3',
+      q5_0: '6', q5_1: '7',
+      q8_0: '8', q8_1: '9',
+      q2_k: '10', q3_k: '11', q4_k: '12', q5_k: '13', q6_k: '14', q8_k: '15',
+      iq2_xxs: '16', iq2_xs: '17', iq3_xxs: '18', iq1_s: '19',
+      iq4_nl: '20', iq3_s: '21', iq2_s: '22', iq4_xs: '23',
+      mxfp4: '39', nvfp4: '40', q1_0: '41',
+    })[String(v || '').trim().toLowerCase()] || '';
     let _lcExtra = '';
     let _lcpExtra = '';
     if (_ncm !== '' && Number(_ncm) > 0) {
@@ -525,8 +547,9 @@ export function _buildServeCmd(f, modelName, backend) {
     }
     if (_kv) {
       _lcExtra += ` --cache-type-k ${_kv} --cache-type-v ${_kv}`;
-      // llama-cpp-python exposes these as type_k/type_v; pass through best-effort.
-      _lcpExtra += ` --type_k ${_kv} --type_v ${_kv}`;
+      // llama-cpp-python exposes these as integer GGML enum values.
+      const _lcpKv = _llamaCppPythonType(_kv);
+      if (_lcpKv) _lcpExtra += ` --type_k ${_lcpKv} --type_v ${_lcpKv}`;
     }
     const _llamaFit = String(f.llama_fit || '').trim();
     if (['on', 'off'].includes(_llamaFit)) _lcExtra += ` --fit ${_llamaFit}`;
@@ -718,7 +741,7 @@ async function _fetchDependencies() {
     const data = await resp.json();
     const pkgs = data.packages || [];
     if (!pkgs.length) { list.innerHTML = '<div class="hwfit-loading">No packages found</div>'; return; }
-    const _winUnsupported = new Set(['diffusers', 'hf_transfer', 'vllm', 'rembg', 'gfpgan']);
+    const _winUnsupported = new Set(['hf_transfer', 'vllm', 'rembg', 'gfpgan']);
 
     const _statusTag = (pkg, isLocal, isSystemDep, winBlocked) => {
       if (winBlocked) return `<span class="cookbook-dep-tag cookbook-dep-na">N/A</span>`;
@@ -1801,13 +1824,14 @@ function _renderRecipes() {
     const isLocal = !s.host || s.host.toLowerCase() === 'local';
     if (isLocal) {
       s.host = '';
+      if (!s.platform) s.platform = _browserLocalPlatform();
       if (_localSeen) return false;
       _localSeen = true;
     }
     return true;
   });
   if (!_localSeen) {
-    _es.servers.unshift({ host: '', env: _es.env || 'none', envPath: _es.envPath || '', modelDir: '~/.cache/huggingface/hub' });
+    _es.servers.unshift({ host: '', env: _es.env || 'none', envPath: _es.envPath || '', modelDir: '~/.cache/huggingface/hub', platform: _browserLocalPlatform() });
   }
   if (_es.remoteHost && !_es.servers.some(s => s.host === _es.remoteHost)) {
     _es.servers.push({ host: _es.remoteHost, env: _es.env || 'none', envPath: _es.envPath || '', modelDir: '~/.cache/huggingface/hub' });
@@ -2161,7 +2185,7 @@ export async function open(opts) {
   if (_envState.defaultServer) {
     const _dk = _envState.defaultServer;
     if (_dk === 'local') {
-      _envState.remoteHost = ''; _envState.env = 'none'; _envState.envPath = ''; _envState.platform = '';
+      _envState.remoteHost = ''; _envState.env = 'none'; _envState.envPath = ''; _envState.platform = _localPlatformFallback();
     } else {
       const _ds = (_envState.servers || []).find(s => s.host === _dk);
       if (_ds) { _envState.remoteHost = _ds.host; _envState.env = _ds.env || 'none'; _envState.envPath = _ds.envPath || ''; _envState.platform = _ds.platform || ''; }
