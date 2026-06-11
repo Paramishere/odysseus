@@ -1435,7 +1435,7 @@
           <div class="admin-card">
             <h2><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:5px;opacity:0.6"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>Research Model</h2>
             <div class="admin-toggle-sub" style="margin-bottom:8px">Model used for Deep Research. Falls back to the default chat model if not set.</div>
-            <div class="settings-col">
+            <div class="settings-col settings-col--aligned">
               <div class="settings-row">
                 <label class="settings-label">Endpoint</label>
                 <select id="set-researchEndpoint" class="settings-select">
@@ -1471,6 +1471,15 @@
               <div class="settings-row">
                 <label class="settings-label">Extract Parallel</label>
                 <input id="set-researchExtractConcurrency" type="text" inputmode="numeric" placeholder="3" class="settings-select" style="width:120px;">
+              </div>
+              <div class="settings-row" style="align-items:flex-start;">
+                <label class="settings-label">Use Library docs</label>
+                <label class="admin-switch" style="margin-top:2px;"><input type="checkbox" id="set-researchUseLibrary"><span class="admin-slider"></span></label>
+              </div>
+              <div class="admin-toggle-sub" style="margin:-2px 0 6px 0;">Pull your most relevant Library documents into research as a local source. Documents are picked by semantic relevance — only the top matches are read, not the whole library.</div>
+              <div class="settings-row">
+                <label class="settings-label">Library docs (max)</label>
+                <input id="set-researchLibraryMaxDocs" type="text" inputmode="numeric" placeholder="5" class="settings-select" style="width:120px;">
               </div>
               <div class="settings-row">
                 <label class="settings-label">Max Time</label>

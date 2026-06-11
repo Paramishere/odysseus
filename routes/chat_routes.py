@@ -383,7 +383,8 @@ def setup_chat_routes(
             try:
                 _r_ep, _r_model, _r_headers = _resolve_research_endpoint(sess)
                 research_ctx = await research_handler.call_research_service(
-                    message, _r_ep, _r_model, llm_headers=_r_headers
+                    message, _r_ep, _r_model, llm_headers=_r_headers,
+                    owner=ctx.user or "",
                 )
                 ctx.messages.insert(
                     len(ctx.preface),
