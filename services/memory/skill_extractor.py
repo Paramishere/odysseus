@@ -93,13 +93,24 @@ def _extract_json_object(text: str) -> Optional[dict]:
     obj = _as_dict(s)
     if obj is not None:
         return obj
-    # Otherwise scan each '{' candidate up to the last '}'.
-    start = s.find("{")
-    while 0 <= start < end:
-        obj = _as_dict(s[start : end + 1])
-        if obj is not None:
+    # Scan each '{' candidate using json.JSONDecoder().raw_decode(),
+    # which is string-aware: braces inside quoted values and escaped
+    # quotes do not confuse the parser the way manual brace counting
+    # does.
+    decoder = json.JSONDecoder()
+    idx = 0
+    while True:
+        brace = s.find("{", idx)
+        if brace == -1:
+            break
+        try:
+            obj, _ = decoder.raw_decode(s, brace)
+        except (json.JSONDecodeError, ValueError):
+            idx = brace + 1
+            continue
+        if isinstance(obj, dict):
             return obj
-        start = s.find("{", start + 1)
+        idx = brace + 1
     return None
 
 
