@@ -440,6 +440,22 @@ docs/      landing page (index.html) + preview clips
 All user data lives in `data/` (gitignored): `app.db` (sessions, messages, documents),
 `memory.json`, `presets.json`, `uploads/`, `personal_docs/`, `chroma/`, `settings.json`.
 
+## Backup and restore
+
+Odysseus has **two different backup flows**:
+
+- **Export / Import Data (UI / JSON)** for user-level app state such as memories,
+  presets, skills, settings, feature flags, and preferences.
+- **`scripts/odysseus-backup`** for a full `data/` snapshot used in disaster
+  recovery or server migration.
+
+The **Settings → System → Data Backup** card is **not** a full `data/` snapshot.
+It does **not** replace backing up the SQLite DB, uploads, Chroma data, personal
+docs, attachments, or other files under `data/`.
+
+For the full backup/restore flow, command examples, and restore safety notes, see
+[`docs/backup-and-restore.md`](docs/backup-and-restore.md).
+
 ## Star History
 
 <a href="https://www.star-history.com/?repos=pewdiepie-archdaemon%2Fodysseus&type=date&legend=top-left">
