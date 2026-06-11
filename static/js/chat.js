@@ -10,6 +10,7 @@ import uiModule from './ui.js';
 import sessionModule from './sessions.js';
 import chatRenderer from './chatRenderer.js';
 import chatStream from './chatStream.js';
+import { clearComposer } from './composerClear.js';
 import { addAITTSButton } from './tts-ai.js';
 import markdownModule from './markdown.js';
 import { svgifyEmoji } from './markdown.js';
@@ -211,6 +212,13 @@ import { wireArrowUpRecall, getLastUserMessageFromChatHistory } from './composer
   var displayMetrics = chatRenderer.displayMetrics;
   var hideWelcomeScreen = chatRenderer.hideWelcomeScreen;
   var showWelcomeScreen = chatRenderer.showWelcomeScreen;
+
+  // Empty the composer (value + autosized height) and notify listeners. Used on
+  // a normal send and on the early-return paths that consume the message without
+  // streaming (e.g. no model/session selected — issue #1475).
+  function _clearComposer() {
+    clearComposer(uiModule.el);
+  }
 
   /**
    * Update submit button state
@@ -503,6 +511,7 @@ import { wireArrowUpRecall, getLastUserMessageFromChatHistory } from './composer
             '- Open the model picker in the chat box and pick a model\n' +
             '- Use the `+` button in the model picker to add a model endpoint\n' +
             '- Use `/help` to see all available commands');
+          _clearComposer();  // the message was consumed (guidance shown) — don't leave it in the box (#1475)
           _releaseSendFlag();
           return;
         }
@@ -514,6 +523,7 @@ import { wireArrowUpRecall, getLastUserMessageFromChatHistory } from './composer
           '- Open the model picker in the chat box and pick a model\n' +
           '- Use the `+` button in the model picker to add a model endpoint\n' +
           '- Use `/help` to see all available commands');
+        _clearComposer();  // (#1475)
         _releaseSendFlag();
         return;
       }
