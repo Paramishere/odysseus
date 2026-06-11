@@ -14,6 +14,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from src.nobodywho_provider import configured_n_ctx, is_nobodywho_url
+
 logger = logging.getLogger(__name__)
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "host.docker.internal"}
@@ -232,6 +234,14 @@ def get_context_length(endpoint_url: str, model: str) -> int:
     or context_window fields. Caches result per (endpoint, model).
     Falls back to DEFAULT_CONTEXT if unavailable.
     """
+    if is_nobodywho_url(endpoint_url):
+        # In-process provider: report the per-model allocation (trained max,
+        # capped by what fits this machine's memory — Cookbook-consistent).
+        try:
+            from src.nobodywho_provider import manager as _nbw_manager
+            return _nbw_manager.context_length(model)
+        except Exception:
+            return configured_n_ctx()
     configured_kind = _configured_endpoint_kind(endpoint_url)
     is_local = is_local_endpoint(endpoint_url)
     # Key on (endpoint_url, model): the same model id can be served by two
