@@ -1746,46 +1746,56 @@ def setup_shell_routes() -> APIRouter:
             #   3. not installed at all (both false / empty)
             # This lets Python decide whether to offer "add to PATH" vs "install tools".
             ps_check = (
-                "$r=@{}; "
+                """
+                $r=@{}; 
                 # vswhere is at a fixed, well-known location on all VS/BuildTools installs
-                "$vsw=\"${env:ProgramFiles(x86)}\\Microsoft Visual Studio\\Installer\\vswhere.exe\"; "
-                "$vsInst=if(Test-Path $vsw){"
-                  "& $vsw -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null"
-                "}else{$null}; "
-                "$r.vs_inst=if($vsInst){$vsInst}else{''}; "
+                $vsw=\"${env:ProgramFiles(x86)}\\Microsoft Visual Studio\\Installer\\vswhere.exe\"; 
+                $vsInst=if(Test-Path $vsw){
+                    & $vsw -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+                }else{$null}; 
+                $r.vs_inst=if($vsInst){$vsInst}else{''}; 
                 # cl.exe — check PATH via Get-Command and where.exe fallback, then vswhere instance
-                "$clCmd=Get-Command cl.exe -ErrorAction SilentlyContinue; "
-                "$clWhere=''; "
-                "$clOnPath=[bool]$clCmd; "
-                "if(-not $clOnPath){$w=(where.exe cl.exe 2>$null | Select-Object -First 1); if($LASTEXITCODE -eq 0 -and $w){$clWhere=[string]$w; $clOnPath=$true}}; "
-                "$r.vsw=$vsw; "
-                "$r.cl_on_path=$clOnPath; "
-                "$r.cl_path=if($clCmd){[string]$clCmd.Source}elseif($clWhere){$clWhere}else{''}; "
-                "$r.cl_dir=if(-not $clOnPath -and $vsInst){"
-                  "$clBin=Get-ChildItem (Join-Path $vsInst 'VC\\Tools\\MSVC') -Recurse -Filter cl.exe -ErrorAction SilentlyContinue | "
-                  "Where-Object{$_.FullName -match 'Hostx64\\\\x64'} | Select-Object -First 1; "
-                  "if($clBin){[string]($clBin.DirectoryName)}else{''}"
-                "}else{''}; "
+                $clCmd=Get-Command cl.exe -ErrorAction SilentlyContinue; 
+                $clWhere=''; 
+                $clOnPath=[bool]$clCmd; 
+                if(-not $clOnPath){$w=(where.exe cl.exe 2>$null | Select-Object -First 1); if($LASTEXITCODE -eq 0 -and $w){$clWhere=[string]$w; $clOnPath=$true}}; 
+                $r.vsw=$vsw; 
+                $r.cl_on_path=$clOnPath; 
+                $r.cl_path=if($clCmd){[string]$clCmd.Source}elseif($clWhere){$clWhere}else{''}; 
+                $r.cl_dir=if(-not $clOnPath -and $vsInst){
+                  $clBin=Get-ChildItem (Join-Path $vsInst 'VC\\Tools\\MSVC') -Recurse -Filter cl.exe -ErrorAction SilentlyContinue | 
+                  Where-Object{$_.FullName -match 'Hostx64\\\\x64'} | Select-Object -First 1; 
+                  if($clBin){[string]($clBin.DirectoryName)}else{''}
+                }else{''}; 
                 # cmake — check PATH first, then vswhere instance CMake component
-                "$cmOnPath=[bool](Get-Command cmake -ErrorAction SilentlyContinue); "
-                "$r.cmake_on_path=$cmOnPath; "
-                "$r.cmake_dir=if(-not $cmOnPath -and $vsInst){"
-                  "$cmBin=Join-Path $vsInst 'Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; "
-                  "if(Test-Path $cmBin){[string](Split-Path $cmBin)}else{''}"
-                "}else{''}; "
+                $cmOnPath=[bool](Get-Command cmake -ErrorAction SilentlyContinue); 
+                $r.cmake_on_path=$cmOnPath; 
+                $r.cmake_dir=if(-not $cmOnPath -and $vsInst){
+                  $cmBin=Join-Path $vsInst 'Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; 
+                  if(Test-Path $cmBin){[string](Split-Path $cmBin)}else{''}
+                }else{''}; 
                 # g++ on PATH (w64devkit / MinGW alternative to MSVC)
-                "$r.gxx=[bool](Get-Command g++ -ErrorAction SilentlyContinue); "
+                $r.gxx=[bool](Get-Command g++ -ErrorAction SilentlyContinue); 
                 # Composite booleans for backwards-compat with callers that only check these
-                "$r.cl=[bool]($clOnPath -or $r.cl_dir -ne '' -or $r.gxx); "
-                "$r.cmake=[bool]($cmOnPath -or $r.cmake_dir -ne ''); "
+                $r.cl=[bool]($clOnPath -or $r.cl_dir -ne '' -or $r.gxx); 
+                $r.cmake=[bool]($cmOnPath -or $r.cmake_dir -ne ''); 
                 # Accelerator/toolkit signals for backend-specific source builds
-                "$r.nvcc_on_path=[bool](Get-Command nvcc -ErrorAction SilentlyContinue); "
-                "$r.cuda_root=if($env:CUDAToolkit_ROOT){$env:CUDAToolkit_ROOT}elseif($env:CUDA_PATH){$env:CUDA_PATH}else{''}; "
-                "$r.hipcc_on_path=[bool](Get-Command hipcc -ErrorAction SilentlyContinue); "
-                "$r.hip_path=if($env:HIP_PATH){$env:HIP_PATH}elseif($env:ROCM_PATH){$env:ROCM_PATH}else{''}; "
-                "$r.vulkaninfo_on_path=[bool](Get-Command vulkaninfo -ErrorAction SilentlyContinue); "
-                "$r.vulkan_sdk=if($env:VULKAN_SDK){$env:VULKAN_SDK}else{''}; "
-                "$r | ConvertTo-Json -Compress"
+                $r.nvcc_on_path=[bool](Get-Command nvcc -ErrorAction SilentlyContinue); 
+                $r.cuda_root=if($env:CUDAToolkit_ROOT){
+                    $env:CUDAToolkit_ROOT
+                } elseif ($env:CUDA_PATH) {
+                    $env:CUDA_PATH
+                }else{
+                    Get-ChildItem (\"${env:ProgramFiles}\\NVIDIA GPU Computing Toolkit\\CUDA\\\") -Directory -ErrorAction SilentlyContinue | 
+                        Sort-Object Name -Descending | 
+                        Select-Object -ExpandProperty FullName -First 1
+                }; 
+                $r.hipcc_on_path=[bool](Get-Command hipcc -ErrorAction SilentlyContinue); 
+                $r.hip_path=if($env:HIP_PATH){$env:HIP_PATH}elseif($env:ROCM_PATH){$env:ROCM_PATH}else{''}; 
+                $r.vulkaninfo_on_path=[bool](Get-Command vulkaninfo -ErrorAction SilentlyContinue); 
+                $r.vulkan_sdk=if($env:VULKAN_SDK){$env:VULKAN_SDK}else{''}; 
+                $r | ConvertTo-Json -Compress
+                """
             )
             if host:
                 try:
@@ -2133,52 +2143,74 @@ def setup_shell_routes() -> APIRouter:
             raise HTTPException(400, f"Unsupported tools: {', '.join(invalid)}. Allowed: cl, cmake, nvcc")
 
         # Compute trusted candidate directories server-side only.
-        ps_find = (
-                        "$req=" + json.dumps(requested_tools) + " | ConvertFrom-Json; "
-                        "$r=@{cl=@(); cmake=@(); nvcc=@()}; "
-            "$vsw='${env:ProgramFiles(x86)}\\Microsoft Visual Studio\\Installer\\vswhere.exe'; "
-                        "$vsInst=if(Test-Path $vsw){& $vsw -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null}else{$null}; "
-            "if($req -contains 'cl'){"
-              "if($vsInst){"
-                "$clBin=Get-ChildItem (Join-Path $vsInst 'VC\\Tools\\MSVC') -Recurse -Filter cl.exe -ErrorAction SilentlyContinue | "
-                "Where-Object{$_.FullName -match 'Hostx64\\\\x64'} | Select-Object -First 1; "
-                "if($clBin){$r.cl += [string]$clBin.DirectoryName}"
-              "}"
-            "}; "
-                        "if($req -contains 'cmake'){"
-                            "$cmCmd=Get-Command cmake.exe -ErrorAction SilentlyContinue; "
-                            "if($cmCmd){$r.cmake += [string](Split-Path $cmCmd.Source)}; "
-                            "if($vsInst){"
-                                "$cmBin=Join-Path $vsInst 'Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe'; "
-                                "if(Test-Path $cmBin){$r.cmake += [string](Split-Path $cmBin)}"
-                            "}; "
-                            "$pf=$env:ProgramFiles; "
-                            "if($pf){"
-                                "$cmBase=Join-Path $pf 'CMake\\bin'; if(Test-Path (Join-Path $cmBase 'cmake.exe')){$r.cmake += [string]$cmBase}"
-                            "}"
-                        "}; "
-            "if($req -contains 'nvcc'){"
-              "$nvccCmd=Get-Command nvcc.exe -ErrorAction SilentlyContinue; "
-              "if($nvccCmd){$r.nvcc += [string](Split-Path $nvccCmd.Source)}; "
-              "$cudaRoots=@($env:CUDAToolkit_ROOT,$env:CUDA_PATH) | Where-Object{$_}; "
-              "foreach($root in $cudaRoots){"
-                "$b=Join-Path $root 'bin'; if(Test-Path (Join-Path $b 'nvcc.exe')){$r.nvcc += [string]$b}"
-              "}; "
-              "$pf=$env:ProgramFiles; "
-              "if($pf){"
-                "$cudaBase=Join-Path $pf 'NVIDIA GPU Computing Toolkit\\CUDA'; "
-                "if(Test-Path $cudaBase){"
-                  "Get-ChildItem $cudaBase -Directory -ErrorAction SilentlyContinue | ForEach-Object {"
-                    "$b=Join-Path $_.FullName 'bin'; if(Test-Path (Join-Path $b 'nvcc.exe')){$r.nvcc += [string]$b}"
-                  "}"
-                "}"
-              "}"
-            "}; "
-            "$r.cl=@($r.cl | Where-Object{$_} | Select-Object -Unique); "
-            "$r.cmake=@($r.cmake | Where-Object{$_} | Select-Object -Unique); "
-            "$r.nvcc=@($r.nvcc | Where-Object{$_} | Select-Object -Unique); "
-            "$r | ConvertTo-Json -Compress"
-        )
+        ps_find = f"""
+$req=@({", ".join(f"'{t}'" for t in requested_tools)});
+$r=@{{
+    cl=@();
+    cmake=@();
+    nvcc=@()
+}};
+
+$vsw="${{env:ProgramFiles(x86)}}\\Microsoft Visual Studio\\Installer\\vswhere.exe";
+$vsInst = if (Test-Path $vsw) {{
+    & $vsw -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+}} else {{
+    $null
+}};
+
+if ($req -contains 'cl') {{
+    if ($vsInst) {{
+        $clBin = Get-ChildItem (Join-Path $vsInst 'VC\\Tools\\MSVC') -Recurse -Filter cl.exe -ErrorAction SilentlyContinue |
+                 Where-Object {{ $_.FullName -match 'Hostx64\\\\x64' }} |
+                 Select-Object -First 1;
+        if ($clBin) {{ $r.cl += [string]$clBin.DirectoryName }}
+    }}
+}}
+
+if ($req -contains 'cmake') {{
+    $cmCmd = Get-Command cmake.exe -ErrorAction SilentlyContinue;
+    if ($cmCmd) {{ $r.cmake += [string](Split-Path $cmCmd.Source) }}
+
+    if ($vsInst) {{
+        $cmBin = Join-Path $vsInst 'Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe';
+        if (Test-Path $cmBin) {{ $r.cmake += [string](Split-Path $cmBin) }}
+    }}
+
+    $pf = $env:ProgramFiles;
+    if ($pf) {{
+        $cmBase = Join-Path $pf 'CMake\\bin';
+        if (Test-Path (Join-Path $cmBase 'cmake.exe')) {{ $r.cmake += [string]$cmBase }}
+    }}
+}}
+
+if ($req -contains 'nvcc') {{
+    $nvccCmd = Get-Command nvcc.exe -ErrorAction SilentlyContinue;
+    if ($nvccCmd) {{ $r.nvcc += [string](Split-Path $nvccCmd.Source) }}
+
+    $cudaRoots = @($env:CUDAToolkit_ROOT, $env:CUDA_PATH) | Where-Object {{ $_ }};
+    foreach ($root in $cudaRoots) {{
+        $b = Join-Path $root 'bin';
+        if (Test-Path (Join-Path $b 'nvcc.exe')) {{ $r.nvcc += [string]$b }}
+    }}
+
+    $pf = $env:ProgramFiles;
+    if ($pf) {{
+        $cudaBase = Join-Path $pf 'NVIDIA GPU Computing Toolkit\\CUDA';
+        if (Test-Path $cudaBase) {{
+            Get-ChildItem $cudaBase -Directory -ErrorAction SilentlyContinue | ForEach-Object {{
+                $b = Join-Path $_.FullName 'bin';
+                if (Test-Path (Join-Path $b 'nvcc.exe')) {{ $r.nvcc += [string]$b }}
+            }}
+        }}
+    }}
+}}
+
+$r.cl    = @($r.cl    | Where-Object {{ $_ }} | Select-Object -Unique);
+$r.cmake = @($r.cmake | Where-Object {{ $_ }} | Select-Object -Unique);
+$r.nvcc  = @($r.nvcc  | Where-Object {{ $_ }} | Select-Object -Unique);
+
+$r | ConvertTo-Json -Compress
+"""
 
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -2230,13 +2262,14 @@ def setup_shell_routes() -> APIRouter:
             }
 
         # Build the new User PATH: prepend new dirs, dedupe, keep existing entries.
-        ps_add = (
-            "$dirs=" + json.dumps(valid_dirs) + " | ConvertFrom-Json; "
-            "$cur=[Environment]::GetEnvironmentVariable('PATH','User') -split ';' | Where-Object{$_}; "
-            "$new=@($dirs | Where-Object{$_ -notin $cur}) + @($cur); "
-            "[Environment]::SetEnvironmentVariable('PATH',($new -join ';'),'User'); "
-            "Write-Output 'ok'"
-        )
+        ps_add = f"""
+$dirs=@({", ".join(f"'{d}'" for d in valid_dirs)});
+$cur=[Environment]::GetEnvironmentVariable('PATH','User') -split ';' | Where-Object {{ $_ }};
+$new=@($dirs | Where-Object {{ $_ -notin $cur }}) + @($cur);
+[Environment]::SetEnvironmentVariable('PATH', ($new -join ';'), 'User');
+Write-Output 'ok'
+"""
+
         try:
             proc2 = await asyncio.create_subprocess_exec(
                 "powershell", "-NoProfile", "-Command", ps_add,
