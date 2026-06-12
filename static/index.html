@@ -1853,6 +1853,15 @@
           <div class="admin-card">
             <div id="shortcuts-list"></div>
           </div>
+          <div class="admin-card" style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;">
+            <div>
+              <h2 style="margin:0;font-size:13px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="vertical-align:-2px;margin-right:5px;opacity:0.6"><circle cx="10" cy="10" r="7"/><path d="M21 21l-4.35-4.35"/></svg>Search Everywhere</h2>
+              <p style="font-size:10px;opacity:0.4;margin:2px 0 0;">Double-tap Shift to open the command palette. A bound combo above still works when off.</p>
+            </div>
+            <label class="admin-switch" title="Open Search Everywhere with double-Shift">
+              <input type="checkbox" id="set-doubleShiftToggle" checked><span class="admin-slider"></span>
+            </label>
+          </div>
         </div>
 
 
@@ -2324,6 +2333,33 @@
     <div class="search-popup">
       <input type="text" id="search-input" placeholder="Search conversations..." autocomplete="off" />
       <div class="search-results" id="search-results"></div>
+      <div class="search-footer-hint" id="search-footer-hint">Double-tap <kbd>Shift</kbd> to search everything &mdash; windows, settings, actions</div>
+      <!-- Mobile entry point: no hardware Shift, so offer a tap target instead. -->
+      <button type="button" class="search-everywhere-btn" id="search-everywhere-btn">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M21 21l-4.35-4.35"/><line x1="10" y1="7" x2="10" y2="13"/><line x1="7" y1="10" x2="13" y2="10"/></svg>
+        <span>Search everywhere</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Command palette — Search Everywhere (double-Shift). Deliberately NOT
+       .modal: ui.js's _promote observer auto-bumps visible .modal z-indexes,
+       which would fight the fixed layering documented in style.css. -->
+  <div class="search-overlay cmd-palette-overlay" id="cmd-palette-overlay" hidden>
+    <div class="search-popup">
+      <div class="cmd-palette-tabs" id="cmd-palette-tabs">
+        <button type="button" class="cmd-palette-tab" data-tab="all" aria-pressed="true">All</button>
+        <button type="button" class="cmd-palette-tab" data-tab="Windows" aria-pressed="false">Windows</button>
+        <button type="button" class="cmd-palette-tab" data-tab="Settings" aria-pressed="false">Settings</button>
+        <button type="button" class="cmd-palette-tab" data-tab="Actions" aria-pressed="false">Actions</button>
+        <span class="cmd-palette-tabs-hint"><kbd>Tab</kbd> to switch</span>
+      </div>
+      <input type="text" id="cmd-palette-input" placeholder="Search everywhere..."
+             autocomplete="off" role="combobox" aria-expanded="false"
+             aria-controls="cmd-palette-list" aria-autocomplete="list"
+             aria-label="Search everywhere" />
+      <div class="search-results" id="cmd-palette-list" role="listbox"
+           aria-label="Search results"></div>
     </div>
   </div>
 
