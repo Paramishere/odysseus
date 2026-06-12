@@ -23,10 +23,12 @@ def _strip_list_prefix(text: str) -> str:
 
 from services.memory import MemoryManager
 from core.session_manager import SessionManager
+from pydantic import BaseModel, Field, field_validator
 from src.request_models import MemoryAddRequest
 from core.database import SessionLocal
 from src.llm_core import llm_call_async
 from services.memory.memory_extractor import audit_memories
+from services.memory.importance_scorer import score_importance
 from src.auth_helpers import get_current_user, require_user
 from src.endpoint_resolver import resolve_endpoint
 from src.upload_limits import read_upload_limited, MEMORY_IMPORT_MAX_BYTES
@@ -112,7 +114,11 @@ def setup_memory_routes(memory_manager: MemoryManager, session_manager: SessionM
                 raise HTTPException(404, "Session not found")
             _assert_session_owner(session_obj, user)
 
-        new_entry = memory_manager.add_entry(text, memory_data.source, memory_data.category, owner=user)
+        if memory_data.importance is None:
+            eff_importance = score_importance(text, memory_data.category, memory_data.source)
+        else:
+            eff_importance = memory_data.importance
+        new_entry = memory_manager.add_entry(text, memory_data.source, memory_data.category, owner=user, importance=eff_importance)
         if memory_data.session_id:
             new_entry["session_id"] = memory_data.session_id
         all_mem = memory_manager.load_all()
@@ -520,16 +526,25 @@ def setup_memory_routes(memory_manager: MemoryManager, session_manager: SessionM
         raise HTTPException(404, "Memory not found")
 
     @router.put("/{memory_id}")
-    def update_memory(request: Request, memory_id: str, text: str = Form(...), category: str = Form(None)):
-        """Update an existing memory item with new text and optional category."""
+    def update_memory(request: Request, memory_id: str, text: str = Form(...), category: str = Form(None), importance: Optional[float] = Form(None)):
+        """Update an existing memory item with new text, optional category, and optional importance."""
         user = _owner(request)
         all_mem = memory_manager.load_all()
         for i, memory in enumerate(all_mem):
             if memory["id"] == memory_id:
                 _verify_memory_owner(memory, user)
-                all_mem[i]["text"] = text.strip()
+                new_text = text.strip()
+                new_cat = category or memory.get("category", "fact")
+                all_mem[i]["text"] = new_text
                 if category:
-                    all_mem[i]["category"] = category
+                    all_mem[i]["category"] = new_cat
+                if importance is not None:
+                    all_mem[i]["importance"] = max(0.0, min(1.0, float(importance)))
+                elif new_text != memory.get("text", ""):
+                    # Text changed with no explicit importance — re-score from new content
+                    all_mem[i]["importance"] = score_importance(
+                        new_text, new_cat, memory.get("source", "user")
+                    )
                 all_mem[i]["timestamp"] = int(time.time())
 
                 memory_manager.save(all_mem)
@@ -559,5 +574,60 @@ def setup_memory_routes(memory_manager: MemoryManager, session_manager: SessionM
         if memory_vector and memory_vector.healthy:
             memory_vector.remove(memory_id)
         return {"ok": True, "message": "Memory deleted successfully"}
+
+    class ObserveRequest(BaseModel):
+        text: str = Field(..., min_length=1, max_length=2000, description="Observation text")
+        category: str = Field(default="fact", description="Memory category")
+        importance: Optional[float] = Field(default=None, ge=0.0, le=1.0, description="Override importance (default: auto-scored, capped at 0.5 for observations)")
+        source_label: Optional[str] = Field(default=None, max_length=64, description="Optional label for the observation source (e.g. 'shell', 'clipboard')")
+
+        @field_validator("category")
+        @classmethod
+        def validate_category(cls, v):
+            if v not in ["fact", "contact", "task", "preference", "identity", "project", "goal"]:
+                return "fact"
+            return v
+
+    @router.post("/observe")
+    async def observe(request: Request, data: ObserveRequest):
+        """Store an external observation as a low-importance memory.
+
+        Accepts structured context from external processes (watchers, agents,
+        automation scripts). Observations are scored as source='observation'
+        which caps importance at 0.5 unless overridden explicitly.
+        Requires authentication — observations are scoped to the current user.
+        """
+        from src.auth_helpers import require_privilege
+        require_privilege(request, "can_manage_memory")
+
+        user = _owner(request)
+        text = data.text.strip()
+        if not text:
+            raise HTTPException(400, "empty observation")
+
+        category = data.category
+        if data.importance is not None:
+            eff_importance = max(0.0, min(0.5, float(data.importance)))  # hard cap at 0.5
+        else:
+            eff_importance = score_importance(text, category, "observation")
+
+        label = data.source_label or "observation"
+        new_entry = memory_manager.add_entry(
+            text, source="observation", category=category, owner=user, importance=eff_importance
+        )
+        if data.source_label:
+            new_entry["source_label"] = label
+
+        all_mem = memory_manager.load_all()
+        all_mem.append(new_entry)
+        memory_manager.save(all_mem)
+
+        if memory_vector and memory_vector.healthy:
+            try:
+                memory_vector.add(new_entry["id"], text)
+            except Exception:
+                pass
+
+        return {"ok": True, "id": new_entry["id"], "importance": eff_importance}
 
     return router

@@ -140,15 +140,18 @@ class ChatProcessor:
             days_old = max((now - ts) / 86400, 0)
             recency = 1.0 / (1.0 + days_old * 0.05)
 
+            # Importance — boosts high-value memories in retrieval ranking
+            importance = max(0.0, min(1.0, float(mem.get("importance", 0.5))))
+
             # Gate: need real relevance, not just recency
             if has_vector:
                 if vs < 0.20 and kw_norm < 0.08:
                     continue
-                final = (0.55 * vs) + (0.40 * kw_norm) + (0.05 * recency)
+                final = (0.50 * vs) + (0.35 * kw_norm) + (0.05 * recency) + (0.10 * importance)
             else:
                 if kw_norm < 0.08:
                     continue
-                final = (0.95 * kw_norm) + (0.05 * recency)
+                final = (0.85 * kw_norm) + (0.05 * recency) + (0.10 * importance)
 
             if final > 0.12:
                 scored.append((final, mem))
@@ -209,7 +212,7 @@ class ChatProcessor:
             mem_entries = self.memory_manager.load(owner=owner)
 
             pinned = [m for m in mem_entries if m.get("pinned")]
-            extended = [m for m in mem_entries if not m.get("pinned")]
+            non_pinned = [m for m in mem_entries if not m.get("pinned")]
 
             _used_ids: list = []
             if pinned:
@@ -223,8 +226,11 @@ class ChatProcessor:
                     if m.get("id"):
                         _used_ids.append(m["id"])
 
-            if extended:
-                relevant = self._hybrid_retrieve(message, extended, k=3)
+            # Importance is a 10% weight in the hybrid retrieval score — higher-importance
+            # memories naturally rank above equally-relevant lower-importance ones without
+            # bypassing the relevance gate entirely.
+            if non_pinned:
+                relevant = self._hybrid_retrieve(message, non_pinned, k=5)
                 if relevant:
                     ext_text = "\n".join([f"- {m['text']}" for m in relevant])
                     preface.append(untrusted_context_message(
