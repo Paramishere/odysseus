@@ -830,6 +830,25 @@ export async function saveCustomPreset(showToast, showError) {
       const _selVal = document.getElementById('char-template-select')?.value || '';
       const isBuiltinPreset = PROMPT_TEMPLATES.some(t => t.isPreset && (t.name === name || t.name === _selVal));
       const saveName = isBuiltinPreset ? null : (name || null);
+      // Optimistically update the in-memory templates list so that any code
+      // reading getUserTemplates() (e.g. the Group participant dropdown) sees
+      // the new character immediately — before the async templates POST below
+      // completes and triggers loadUserTemplates().
+      if (saveName) {
+        const _existing = userTemplates.find(t => t.name === saveName);
+        const _entry = {
+          id: (_existing && _existing.id) || ('user-' + Math.random().toString(16).slice(2, 10)),
+          name: saveName,
+          system_prompt: system_prompt || '',
+          temperature: config.temperature,
+          max_tokens: config.max_tokens,
+        };
+        if (_existing) {
+          Object.assign(_existing, _entry);
+        } else {
+          userTemplates.push(_entry);
+        }
+      }
       if (saveName) {
         fetch(`${API_BASE}/api/presets/templates`, {
           method: 'POST',
@@ -881,6 +900,13 @@ export function getPreset(presetId) {
  */
 export function getAllPresets() {
   return presets;
+}
+
+/**
+ * Get the in-memory user templates list (may be stale; call loadUserTemplates first if freshness matters).
+ */
+export function getUserTemplates() {
+  return [...userTemplates];
 }
 
 /**
@@ -1099,6 +1125,7 @@ const presetsModule = {
   getSelectedPreset,
   getPreset,
   getAllPresets,
+  getUserTemplates,
   getCharacterName,
   onSessionSwitch,
   isPersistentChat,
