@@ -218,3 +218,81 @@ def test_save_assistant_response_preserves_actual_and_requested_model():
 
     assert sess.history[-1].metadata["requested_model"] == "selected-model"
     assert sess.history[-1].metadata["model"] == "actual-model"
+
+
+# ── auto_name_session uses task endpoint, not session model ─────────────────
+
+
+class _Msg:
+    def __init__(self, role, content):
+        self.role = role
+        self.content = content
+
+
+class _NameSession:
+    """Minimal session stub for auto_name_session tests."""
+
+    def __init__(self):
+        self.id = "sess-abc"
+        self.owner = "alice"
+        # The session carries its own model; auto-naming must NOT use this.
+        self.model = "session-heavy-model"
+        self.endpoint_url = "http://session-host/v1/chat/completions"
+        self.headers = {"Authorization": "Bearer session-key"}
+        self.history = [_Msg("user", "How does TCP backpressure work?")]
+        self._name = "qwq 14:05:33"
+
+    @property
+    def name(self):
+        return self._name
+
+
+class _SessionManager:
+    def __init__(self):
+        self.updated = {}
+
+    def update_session_name(self, session_id, name):
+        self.updated[session_id] = name
+
+
+@pytest.mark.asyncio
+async def test_auto_name_session_calls_task_endpoint_not_session_model(monkeypatch):
+    """auto_name_session must call resolve_task_endpoint, not pull the model
+    from the active session.  Before the fix, it passed sess.model to the LLM
+    call even when a lighter utility/task model was configured."""
+    import routes.chat_helpers as ch
+
+    captured = {}
+
+    # resolve_task_endpoint is imported lazily inside auto_name_session
+    # (from src.task_endpoint import resolve_task_endpoint), so we patch
+    # the source module — that's what Python resolves the name from at call time.
+    monkeypatch.setattr(
+        "src.task_endpoint.resolve_task_endpoint",
+        lambda fallback_url=None, fallback_model=None, fallback_headers=None, owner=None: (
+            "http://task-host/v1/chat/completions",
+            "task-model",
+            {"Authorization": "Bearer task-key"},
+        ),
+    )
+
+    async def _fake_llm(url, model, messages, **kwargs):
+        captured["url"] = url
+        captured["model"] = model
+        return "TCP Backpressure Explained"
+
+    # llm_call_async is also imported lazily inside auto_name_session.
+    monkeypatch.setattr("src.llm_core.llm_call_async", _fake_llm)
+
+    sess = _NameSession()
+    sm = _SessionManager()
+
+    await ch.auto_name_session(sm, sess)
+
+    assert captured["model"] == "task-model", (
+        f"Expected task-model but got {captured['model']!r}; "
+        "auto_name_session is still using the session model"
+    )
+    assert captured["url"] == "http://task-host/v1/chat/completions"
+    assert sm.updated.get("sess-abc") == "TCP Backpressure Explained"
+
