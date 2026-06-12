@@ -2429,7 +2429,18 @@ async def stream_agent_loop(
         # persisted text either — otherwise it streams once and then disappears
         # on reload (#3222 follow-up).
         cleaned_round = strip_tool_blocks(round_response, skip_fenced=(_is_api_model and not used_native)).strip()
-        round_texts.append(cleaned_round)
+        if tool_blocks:
+            # This round resolved to an executable tool call, so any prose the
+            # model emitted before it is pre-tool / ungrounded — the grounded
+            # answer only arrives in a later round once the real tool result is
+            # fed back. Persisting that prose makes the agentic reload
+            # reconstruction (chatRenderer.js replays round_texts per round)
+            # show a guessed/fabricated answer in its own bubble next to the
+            # real one (#3992). Quarantine the visible prose, but keep <think>
+            # blocks so the thinking section still renders on reload.
+            round_texts.append("".join(_THINK_RE.findall(cleaned_round)).strip())
+        else:
+            round_texts.append(cleaned_round)
 
         if not tool_blocks:
             # ── Completion verifier (mechanism 3a) ────────────────────
