@@ -73,6 +73,35 @@ binds the web UI to `127.0.0.1` by default. If the port is taken, set
 `APP_PORT=7001` in `.env` and recreate the container. Set `APP_BIND=0.0.0.0`
 only when you intentionally want LAN/reverse-proxy access.
 
+> **Podman.** Podman 4.7+ is a drop-in replacement for Docker. Use
+> `podman-compose` with the Podman overlay:
+>
+> ```bash
+> git clone https://github.com/pewdiepie-archdaemon/odysseus.git
+> cd odysseus
+> cp .env.example .env
+> scripts/podman-setup.sh
+> ```
+>
+> Or run manually:
+> ```bash
+> podman-compose -f docker-compose.yml -f docker/podman.yml up -d --build
+> ```
+>
+> GPU overlays work with an extra `-f`:
+> ```bash
+> # NVIDIA — requires nvidia-container-toolkit configured for Podman
+> podman-compose -f docker-compose.yml -f docker/podman.yml -f docker/podman.gpu-nvidia.yml up -d
+> # AMD
+> podman-compose -f docker-compose.yml -f docker/podman.yml -f docker/gpu.amd.yml up -d
+> ```
+>
+> For auto-start on boot with rootless Podman:
+> ```bash
+> loginctl enable-linger
+> systemctl --user enable podman-restart
+> ```
+
 ### Native Linux / macOS
 ```bash
 git clone https://github.com/pewdiepie-archdaemon/odysseus.git
